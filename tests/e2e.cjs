@@ -1,0 +1,212 @@
+// Plays a whole party in real browsers: an organizer on a desktop, a friend on a phone and a friend whose
+// browser is set to Traditional Chinese. Needs Playwright and the dev server:
+//   npm i --no-save playwright && npx playwright install chromium
+//   npm run dev            (in another terminal)
+//   node tests/e2e.cjs
+const { chromium } = require('playwright');
+const base = process.env.BASE || 'http://localhost:4173';
+const shots = process.env.SHOTS || '';
+
+let failed = 0;
+const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${ok || extra == null ? '' : '  -> ' + extra}`); if (!ok) failed++; };
+
+(async () => {
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const problems = [];
+  const pages = [];
+  // If a step throws, say what each page was showing.
+  process.on('exit', () => { if (problems.length) console.log('page problems: ' + problems.join(' | ')); });
+  async function dumpPages() {
+    for (const [label, page] of pages) {
+      const text = await page.evaluate(() => document.querySelector('#main').innerText.replace(/\s+/g, ' ').slice(0, 160)).catch(() => '(closed)');
+      console.log(`  ${label}: ${text}`);
+      if (shots) await page.screenshot({ path: `${shots}/fail-${label.replace(/\W+/g, '-')}.png` }).catch(() => {});
+    }
+  }
+  main().catch(async (e) => { console.error(e.message.split('\n')[0]); await dumpPages(); process.exit(1); });
+  async function main() {
+  async function person(label, opts) {
+    const ctx = await browser.newContext({ deviceScaleFactor: 1, ...opts });
+    const page = await ctx.newPage();
+    pages.push([label, page]);
+    page.on('pageerror', (e) => problems.push(`${label}: ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error' && !/status of 4\d\d/.test(m.text())) problems.push(`${label}: ${m.text()}`); });
+    return page;
+  }
+  const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  const live = (page) => page.waitForSelector('#machine.live', { timeout: 20000 });
+  const snap = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
+  const revealed = async (page) => {
+    await page.waitForSelector('#stage .slip:not([hidden])', { timeout: 25000 });
+    const name = (await page.textContent('#stage .slip-name')).trim();
+    await page.waitForTimeout(700);
+    return name;
+  };
+
+  // ---------- organizer on a desktop ----------
+  const ana = await person('Ana', { viewport: { width: 1280, height: 820 } });
+  await ana.goto(base + '/', { waitUntil: 'networkidle' });
+  await live(ana);
+  check('home page: headline', (await ana.textContent('h1')).includes('Secret Santa generator'));
+  check('home page: no sideways scroll (desktop)', await noOverflow(ana));
+  await ana.fill('#main input >> nth=0', 'Friendsmas test');
+  await ana.fill('#main input >> nth=1', 'Ana');
+  await ana.click('#main form .btn');
+  await ana.waitForSelector('#host:not([hidden])');
+  const slug = new URL(ana.url()).pathname.slice(1);
+  check('party gets a friendly address', /^[a-z]+-[a-z]+-[a-z]+-\d\d$/.test(slug), slug);
+  const invite = await ana.inputValue('#host-invite input');
+  check('invite link uses that address', invite === `${base}/${slug}`, invite);
+  check('party page asks search engines to stay out', (await ana.locator('meta[name=robots]').getAttribute('content')) === 'noindex');
+  check('how-it-works is hidden on a party page', await ana.locator('#about').isHidden());
+  await snap(ana, 'e2e-host-waiting');
+
+  // ---------- a friend on a phone ----------
+  const ben = await person('Ben', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await ben.goto(invite, { waitUntil: 'networkidle' });
+  await live(ben);
+  check('friend sees the invitation', (await ben.textContent('#main')).includes('Ana invited you'));
+  await ben.fill('#main input >> nth=0', 'Ben');
+  await ben.fill('#main input >> nth=1', 'tea and socks');
+  await ben.click('#main form .btn');
+  await ben.waitForSelector('#main details');
+  check('phone: no sideways scroll after joining', await noOverflow(ben));
+  await snap(ben, 'e2e-phone-waiting');
+
+  // ---------- a friend whose browser speaks Traditional Chinese ----------
+  const cy = await person('Cy', { viewport: { width: 1100, height: 800 }, locale: 'zh-TW' });
+  await cy.goto(invite, { waitUntil: 'networkidle' });
+  await live(cy);
+  check('Chinese browser gets Chinese words', (await cy.textContent('#main h2')).includes('把名字丟進來'));
+  await cy.fill('#main input >> nth=0', '小西');
+  await cy.click('#main form .btn');
+  await cy.waitForSelector('#main details');
+
+  // a second "Ben" is refused
+  const dup = await person('Dup', { viewport: { width: 390, height: 700 } });
+  await dup.goto(invite, { waitUntil: 'networkidle' });
+  await dup.fill('#main input >> nth=0', 'ben');
+  await dup.click('#main form .btn');
+  await dup.waitForSelector('#main .note.bad');
+  check('same name twice is refused with a reason', (await dup.textContent('#main .note.bad')).includes('already used'));
+
+  // ---------- the draw ----------
+  await ana.waitForFunction(() => document.querySelectorAll('#roster .tag').length === 3, null, { timeout: 15000 });
+  check('organizer page fills in by itself', true);
+  check('machine holds one capsule each', (await ana.getAttribute('#toy', 'aria-label')).includes('3 capsules'));
+  await ana.click('#host-draw .btn');
+  await ana.click('#host-draw .row .btn >> nth=0');
+  await ana.waitForSelector('#main .token');
+  check('organizer gets a token with their initial', (await ana.textContent('#main .token')).trim() === 'A');
+  await snap(ana, 'e2e-host-ready');
+
+  // organizer: click the token (mouse), the machine does the rest
+  await ana.click('#main .token');
+  const anaGot = await revealed(ana);
+  await snap(ana, 'e2e-host-reveal');
+  await ana.click('#stage-done');
+  await ana.waitForSelector('#main .who');
+  check('organizer sees one name', ['Ben', '小西'].includes(anaGot), anaGot);
+  check('revealed card repeats the name', (await ana.textContent('#main .who')).trim() === anaGot);
+
+  // phone friend: the handle is locked until the token is in
+  await ben.reload({ waitUntil: 'networkidle' });
+  await live(ben);
+  await ben.waitForSelector('#main .token');
+  const dial = (await ben.evaluate(() => window.Gacha.points())).dial;
+  const hint = ben.waitForSelector('.toast', { state: 'attached' }).then((n) => n.textContent());
+  await ben.mouse.move(dial.x + 24, dial.y);
+  await ben.mouse.down();
+  await ben.mouse.move(dial.x, dial.y + 24, { steps: 3 });
+  await ben.mouse.up();
+  check('locked handle explains itself', (await hint).includes('token'));
+  check('still not revealed', await ben.locator('#stage').isHidden());
+  // drag the token up onto the machine
+  await ben.locator('#main .token').scrollIntoViewIfNeeded();
+  const tk = await ben.locator('#main .token').boundingBox();
+  const mc = await ben.locator('#machine').boundingBox();
+  await ben.mouse.move(tk.x + tk.width / 2, tk.y + tk.height / 2);
+  await ben.mouse.down();
+  await ben.mouse.move(tk.x + tk.width / 2, tk.y - 60, { steps: 5 });
+  await ben.mouse.move(mc.x + mc.width * 0.5, mc.y + mc.height * 0.66, { steps: 8 });
+  await snap(ben, 'e2e-phone-dragging');
+  await ben.mouse.up();
+  await ben.waitForSelector('.meter', { timeout: 8000 });
+  check('after the token, the phone asks for a turn of the crank', (await ben.textContent('main')).includes('Turn the crank'));
+  await snap(ben, 'e2e-phone-crank');
+  // turn the handle with a finger: circles around the dial
+  const c = (await ben.evaluate(() => window.Gacha.points())).dial;
+  await ben.mouse.move(c.x + 26, c.y);
+  await ben.mouse.down();
+  for (let i = 1; i <= 2.4 * 16; i++) { const a = (i / 16) * Math.PI * 2; await ben.mouse.move(c.x + Math.cos(a) * 26, c.y + Math.sin(a) * 26); }
+  await ben.mouse.up();
+  await ben.waitForSelector('#stage:not([hidden])', { timeout: 8000 });
+  check('two turns of the handle drop the capsule', true);
+  await ben.waitForSelector('.stage-tip');
+  await ben.waitForTimeout(700);
+  for (let i = 0; i < 3; i++) { await ben.click('#stage .cap-big', { force: true }); await ben.waitForTimeout(150); }
+  const benGot = await revealed(ben);
+  await snap(ben, 'e2e-phone-reveal');
+  await ben.click('#stage-done');
+  check('phone friend sees one name', ['Ana', '小西'].includes(benGot), benGot);
+  check('phone: no sideways scroll after the reveal', await noOverflow(ben));
+
+  // Chinese friend: tap the coin slot on the machine itself
+  await cy.reload({ waitUntil: 'networkidle' });
+  await live(cy);
+  await cy.waitForSelector('#main .token');
+  await snap(cy, 'e2e-zh-ready');
+  const slot = (await cy.evaluate(() => window.Gacha.points())).slot;
+  await cy.mouse.click(slot.x, slot.y);
+  const cyGot = await revealed(cy);
+  await cy.click('#stage-done');
+  check('tapping the coin slot also works', ['Ana', 'Ben'].includes(cyGot), cyGot);
+  check('everyone is drawn exactly once, nobody draws themselves',
+    new Set([anaGot, benGot, cyGot]).size === 3 && anaGot !== 'Ana' && benGot !== 'Ben' && cyGot !== '小西', [anaGot, benGot, cyGot].join(','));
+  check('the gift hint travels with the name', anaGot !== 'Ben' || (await ana.textContent('#main .hint')).includes('tea and socks'));
+
+  // ---------- privacy ----------
+  const raw = await (await ana.request.post(base + '/api/santa', { data: { action: 'state', p: slug } })).json();
+  check('a stranger gets names but no matches or keys', raw.players.length === 3 && !raw.match && !/token|th2|pairs|"to"/.test(JSON.stringify(raw)));
+  await dup.goto(invite, { waitUntil: 'networkidle' });
+  check('a stranger sees that names are already drawn', (await dup.textContent('#main h2')).includes('already drawn'));
+  const mine = await ben.evaluate((id) => JSON.parse(localStorage.getItem('gs:' + id)), slug);
+  const other = await person('Other device', { viewport: { width: 800, height: 700 } });
+  await other.goto(`${invite}#k=${mine.pid}.${mine.token}`, { waitUntil: 'networkidle' });
+  await other.waitForSelector('#main .who');
+  check('personal link opens the same capsule on another device', (await other.textContent('#main .who')).trim() === benGot);
+  check('the key is removed from the address bar', !other.url().includes('#k='));
+  await ana.reload({ waitUntil: 'networkidle' });
+  check('organizer desk counts opened capsules', (await ana.textContent('#host-draw')).includes('3 of 3'));
+
+  // ---------- languages and addresses ----------
+  const html = await (await ana.request.get(base + '/zh-tw')).text();
+  check('Chinese home page is written in Chinese before any script runs', html.includes('<h1 id="title" data-i18n="hero.title">交換禮物抽籤產生器</h1>') && html.includes('lang="zh-Hant-TW"'));
+  const home = await person('Visitor', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await home.goto(base + '/', { waitUntil: 'networkidle' });
+  check('phone home page: no sideways scroll', await noOverflow(home));
+  await home.click('[data-set-lang="zh-TW"]');
+  check('language switch changes the page in place', (await home.textContent('h1')).includes('交換禮物抽籤產生器') && home.url().endsWith('/zh-tw'));
+  check('display card on the machine follows the language', (await home.getAttribute('#toy', 'aria-label')).includes('扭蛋'));
+  const lost = await home.goto(base + '/not-a-real-party', { waitUntil: 'networkidle' });
+  check('a mistyped address says so', lost.status() === 404 && (await home.textContent('#main')).includes('找不到'));
+  await home.goto(base + '/?p=abc12345', { waitUntil: 'networkidle' });
+  await home.waitForFunction(() => document.querySelector('#main h2'));
+  check('an old-style link to a deleted party says so', (await home.textContent('#main')).includes('找不到'));
+
+  // ---------- deleting ----------
+  await ana.click('#host details >> nth=0 >> summary');
+  await ana.click('#host-details .link');
+  await ana.click('#host-details .btn.go');
+  await ana.waitForURL(base + '/');
+  check('organizer can delete the party and lands on the home page', true);
+  await ben.reload({ waitUntil: 'networkidle' });
+  await ben.waitForFunction(() => document.querySelector('#main h2'));
+  check('friends then see that the party is gone', (await ben.textContent('#main')).includes('could not find'));
+
+  check('no page errors or blocked resources', problems.length === 0, problems.join(' | '));
+  await browser.close();
+  console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
+  process.exit(failed ? 1 : 0);
+  }
+})();

@@ -1,0 +1,23 @@
+{
+  "name": "gacha-santa",
+  "version": "2.0.0",
+  "description": "Gacha Santa: a free Secret Santa generator with a 3D capsule machine",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node dev.mjs",
+    "test": "node tests/selftest.mjs"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "qrcode-generator": "^2.0.4",
+    "three": "^0.187.0"
+  }
+}

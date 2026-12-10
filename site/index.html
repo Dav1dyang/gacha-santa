@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="{{htmlLang}}" data-lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{t:meta.title}}</title>
+<meta name="description" content="{{t:meta.desc}}">
+<link rel="canonical" href="{{canonical}}">
+{{alternates}}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Gacha Santa">
+<meta property="og:title" content="{{t:og.title}}">
+<meta property="og:description" content="{{t:og.desc}}">
+<meta property="og:url" content="{{canonical}}">
+<meta property="og:image" content="{{ogImage}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="{{ogLocale}}">
+<meta name="twitter:card" content="summary_large_image">
+{{robots}}
+<meta name="theme-color" content="#EEF2FB" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#13152B" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap">
+{{fontsExtra}}
+<link rel="stylesheet" href="/style.css">
+{{jsonLd}}
+</head>
+<body>
+<header class="bar">
+  <a class="mark" href="{{home}}" data-home aria-label="{{t:nav.home}}" data-i18n-attr="aria-label:nav.home"><i aria-hidden="true"></i>Gacha Santa</a>
+  <nav class="tools" aria-label="{{t:nav.lang}}" data-i18n-attr="aria-label:nav.lang">
+{{langLinks}}
+    <button type="button" id="sound" class="sound" aria-pressed="true"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6v12.8L7.2 14.5H4z" fill="currentColor"/><path class="waves" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.5 7.5 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path class="mute" d="M15.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+  </nav>
+</header>
+
+<main class="layout">
+  <div class="head">
+    <h1 id="title" data-i18n="hero.title">{{t:hero.title}}</h1>
+    <p id="lede" class="lede" data-i18n="hero.sub">{{t:hero.sub}}</p>
+    <p class="chips" id="chips"></p>
+  </div>
+
+  <div class="toy">
+    <div id="machine" class="machine">
+      <img class="poster" src="/machine.webp" alt="" width="840" height="1050" decoding="async">
+      <canvas id="toy" role="img" aria-label="{{t:machine.label}}"></canvas>
+    </div>
+  </div>
+
+  <div class="flow">
+    <section id="main" class="card" aria-live="polite"><h2 data-i18n="start.title">{{t:start.title}}</h2><p data-i18n="start.note">{{t:start.note}}</p></section>
+    <section id="roster" class="roster" hidden></section>
+    <section id="host" class="desk" hidden>
+      <h2 data-i18n="desk.title">{{t:desk.title}}</h2>
+      <div id="host-invite" class="field"></div>
+      <div id="host-draw" class="stack"></div>
+      <details><summary data-i18n="desk.details">{{t:desk.details}}</summary><div id="host-details"></div></details>
+      <details><summary data-i18n="desk.people">{{t:desk.people}}</summary><div id="host-people"></div></details>
+    </section>
+  </div>
+</main>
+
+<section id="about" class="about">
+  <div class="about-in">
+    <h2 data-i18n="how.title">{{t:how.title}}</h2>
+    <ol class="steps">
+      <li><h3 data-i18n="how.1.t">{{t:how.1.t}}</h3><p data-i18n="how.1.d">{{t:how.1.d}}</p></li>
+      <li><h3 data-i18n="how.2.t">{{t:how.2.t}}</h3><p data-i18n="how.2.d">{{t:how.2.d}}</p></li>
+      <li><h3 data-i18n="how.3.t">{{t:how.3.t}}</h3><p data-i18n="how.3.d">{{t:how.3.d}}</p></li>
+    </ol>
+    <h2 id="faq" data-i18n="faq.title">{{t:faq.title}}</h2>
+    <div class="faq">
+{{faqHtml}}
+    </div>
+  </div>
+</section>
+
+<footer class="foot">
+  <p data-i18n="foot.line">{{t:foot.line}}</p>
+  <p><span data-i18n="foot.privacy">{{t:foot.privacy}}</span> <a href="{{repo}}" rel="noopener noreferrer" data-i18n="foot.source">{{t:foot.source}}</a></p>
+</footer>
+
+<div id="stage" class="stage" hidden role="dialog" aria-modal="true" aria-label="{{t:stage.label}}" data-i18n-attr="aria-label:stage.label">
+  <div class="confetti" aria-hidden="true"></div>
+  <div class="cap-big" aria-hidden="true"><div class="half t"></div><div class="half b"></div></div>
+  <div class="slip" hidden>
+    <p class="slip-label" data-i18n="reveal.label">{{t:reveal.label}}</p>
+    <p class="slip-name"></p>
+    <p class="hint" id="slip-wish"></p>
+    <button class="btn" id="stage-done" type="button" data-i18n="reveal.done">{{t:reveal.done}}</button>
+  </div>
+  <button class="link skip" id="stage-skip" type="button" data-i18n="play.skip">{{t:play.skip}}</button>
+</div>
+
+<script src="/i18n.js"></script>
+<script src="/play.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

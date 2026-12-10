@@ -1,0 +1,527 @@
+// Gacha Santa, the party logic: who is in, what state the party is in, and what each person can do next.
+// The machine and the reveal animation live in play.js; all wording lives in site/i18n/*.json.
+(() => {
+'use strict';
+const t = window.t;
+const GS = window.GS;
+const Gacha = window.Gacha;
+const COLORS = Gacha.colors;
+const $ = (s, r = document) => r.querySelector(s);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------- tiny DOM helper (everything people type goes in as text, never markup) ----------
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== 'list' && k !== 'form') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+// replaceChildren() would print a skipped child as the word "null", so filter first.
+function fill(el, ...kids) {
+  el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+}
+let fid = 0;
+function field(label, optional, inputAttrs, hint) {
+  const id = 'f' + ++fid;
+  const input = h('input', { id, type: 'text', autocomplete: 'off', ...inputAttrs });
+  const el = h('div', { class: 'field' },
+    h('label', { for: id }, label, optional ? h('span', {}, ' ' + t('optional')) : null),
+    input,
+    hint ? h('small', {}, hint) : null);
+  el.input = input;
+  return el;
+}
+
+// ---------- storage that never throws ----------
+const memStore = {};
+const store = {
+  get(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return memStore[k] || null; } },
+  set(k, v) { memStore[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k) { delete memStore[k]; try { localStorage.removeItem(k); } catch {} },
+};
+
+// ---------- which party is this? ----------
+// New parties live at a friendly path like /cozy-otter-mochi-42. Older ones used /?p=abc123.
+const SLUG = /^[a-z]{2,10}(-[a-z]{2,10}){2}-[0-9]{2}$/;
+const OLD_ID = /^[a-z0-9]{6,16}$/;
+const partyPath = (id) => (SLUG.test(id) ? `/${id}` : `/?p=${id}`);
+const S = { p: null, creds: null, data: null, missing: false, offline: false, rescue: null, emailed: null, prevStatus: null };
+const inviteLink = () => location.origin + partyPath(S.p);
+const myLink = () => (S.creds ? `${inviteLink()}#k=${S.creds.pid}.${S.creds.token}` : '');
+GS.isHome = () => !S.p;
+
+async function api(action, body) {
+  let r, j;
+  try {
+    r = await fetch('/api/santa', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, p: S.p, ...(S.creds || {}), ...body }),
+    });
+    j = await r.json();
+  } catch {
+    const e = new Error(t('err.offline'));
+    e.code = 'offline';
+    throw e;
+  }
+  if (!r.ok || j.error) {
+    // The server sends a short code; say it in this visitor's language when we have the words.
+    const code = (j.error && j.error.code) || 'server';
+    const local = t('err.' + code);
+    const e = new Error(local !== 'err.' + code ? local : (j.error && j.error.message) || t('err.server'));
+    e.code = code;
+    throw e;
+  }
+  return j;
+}
+
+function toast(msg) {
+  document.querySelectorAll('.toast').forEach((n) => n.remove());
+  const n = h('div', { class: 'toast', role: 'status' }, msg);
+  document.body.append(n);
+  setTimeout(() => n.remove(), 2600);
+}
+async function copy(text, input) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(t('copied'));
+  } catch {
+    if (input) { input.focus(); input.select(); toast(t('copy.fail')); }
+  }
+}
+function linkRow(value, label) {
+  const input = h('input', { readOnly: true, value, 'aria-label': label, onfocus: (e) => e.target.select() });
+  return h('div', { class: 'row' }, input, h('button', { class: 'btn small quiet', type: 'button', onclick: () => copy(value, input) }, t('copy')));
+}
+// Two-step button: the page asks for confirmation in place, no pop-up dialogs.
+function confirmButton(label, question, yes, onYes, cls) {
+  const box = h('div', { class: 'row flow-wrap' });
+  const idle = () => box.replaceChildren(h('button', { class: cls || 'btn small quiet', type: 'button', onclick: ask }, label));
+  const ask = () => box.replaceChildren(
+    h('span', { class: 'note' }, question),
+    h('button', { class: 'btn small go', type: 'button', onclick: async (e) => { e.target.disabled = true; await onYes(); idle(); } }, yes),
+    h('button', { class: 'link', type: 'button', onclick: idle }, t('cancel')));
+  idle();
+  return box;
+}
+// Runs a request from a form or button and shows any error next to it.
+async function run(noteEl, btn, fn) {
+  if (btn) btn.disabled = true;
+  if (noteEl) { noteEl.textContent = ''; noteEl.className = 'note'; }
+  try {
+    await fn();
+    return true;
+  } catch (e) {
+    if (noteEl) { noteEl.textContent = e.message; noteEl.className = 'note bad'; }
+    else toast(e.message);
+    return false;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+// Party pages are private between friends: ask search engines to leave them alone.
+function keepPrivate() {
+  if (!$('meta[name=robots]')) document.head.append(h('meta', { name: 'robots', content: 'noindex' }));
+}
+function remember(out) {
+  S.creds = { pid: out.pid, token: out.token };
+  store.set('gs:' + S.p, S.creds);
+  store.set('gs:last', { id: S.p, title: out.party.title });
+}
+
+// ---------- the reveal (the animation itself lives in play.js) ----------
+function myColor() {
+  const d = S.data;
+  const i = d && d.me ? d.players.findIndex((p) => p.id === d.me.id) : 0;
+  return COLORS[Math.max(0, i) % COLORS.length];
+}
+async function crank(isReplay, viaDrag) {
+  const d = S.data;
+  if (Gacha.isBusy() || !d || !d.match) return;
+  await Gacha.play({
+    name: d.match.name,
+    wish: d.match.wish,
+    color: myColor(),
+    viaDrag: Boolean(viaDrag),
+    onOpen: () => { if (!isReplay) api('seen').then((out) => apply(out, true)).catch(() => {}); },
+  });
+  render(true);
+}
+
+// ---------- rendering ----------
+function mode() {
+  if (!S.p) return 'landing';
+  if (S.missing) return 'missing';
+  const d = S.data;
+  if (!d) return 'loading';
+  if (d.party.status === 'open') return d.me ? 'waiting' : 'join';
+  if (!d.me) return 'closed';
+  return d.me.opened ? 'revealed' : 'ready';
+}
+// Each region redraws only when what it shows has changed, and never under someone who is typing in it.
+function region(id, sig, fn, force) {
+  const el = $('#' + id);
+  const typing = el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && !document.activeElement.readOnly;
+  if (!force && (el.dataset.sig === sig || (typing && el.dataset.sig))) return;
+  el.dataset.sig = sig;
+  fn(el);
+}
+function apply(data, force) {
+  S.data = data;
+  S.missing = false;
+  if (data.authFailed) { S.creds = null; store.del('gs:' + S.p); }
+  render(force);
+}
+function render(force) {
+  const m = mode();
+  const d = S.data;
+  const party = d && d.party;
+  const home = m === 'landing';
+  // heading: the home page keeps its headline, a party page shows the party
+  $('#title').textContent = party ? party.title : m === 'missing' ? t('missing.h1') : t('hero.title');
+  $('#lede').hidden = !home;
+  $('#about').hidden = !home;
+  document.title = party ? t('party.meta.title', { title: party.title }) : t('meta.title');
+  const chips = [];
+  if (party && party.budget) chips.push(h('span', { class: 'chip' }, t('chip.budget') + ' ', h('b', {}, party.budget)));
+  if (party && party.date) chips.push(h('span', { class: 'chip' }, t('chip.date') + ' ', h('b', {}, party.date)));
+  $('#chips').replaceChildren(...chips);
+  // machine: one capsule per person; the home page shows a few so the toy is worth poking
+  const frame = $('#machine');
+  const count = d ? d.players.length : home ? 9 : 0;
+  Gacha.setCount(count, Boolean(d && frame.dataset.count && Number(frame.dataset.count) < count));
+  frame.dataset.count = d ? count : '';
+  if (!Gacha.isBusy()) Gacha.setWaiting(m === 'ready', () => { Gacha.nudgeToken(); toast(t('play.locked')); });
+  if (party && S.prevStatus === 'open' && party.status === 'drawn' && !reduced) {
+    frame.classList.add('nudge');
+    setTimeout(() => frame.classList.remove('nudge'), 700);
+  }
+  S.prevStatus = party ? party.status : null;
+
+  const lang = GS.lang;
+  region('main', JSON.stringify([lang, m, d && d.me, d && d.match, party, d && d.players.length, d && d.emailEnabled, S.offline, Boolean(S.creds)]), (el) => renderMain(el, m), force);
+  const showList = Boolean(d && S.p && !S.missing);
+  $('#roster').hidden = !showList;
+  if (showList) region('roster', JSON.stringify([lang, d.players, d.me && d.me.id, party.status]), renderRoster, force);
+  const isHost = Boolean(showList && d.me && d.me.host);
+  $('#host').hidden = !isHost;
+  if (isHost) {
+    region('host-invite', lang + S.p, renderHostInvite, force);
+    region('host-draw', JSON.stringify([lang, party.status, d.players.length, d.players.filter((p) => p.opened).length, S.emailed, party.title]), renderHostDraw, force);
+    region('host-details', JSON.stringify([lang, party.title, party.budget, party.date, d.me.owner]), renderHostDetails, force);
+    region('host-people', JSON.stringify([lang, d.players, party.status, S.rescue]), renderHostPeople, force);
+  }
+}
+
+function renderMain(el, m) {
+  const d = S.data;
+  el.className = 'card';
+  if (m === 'loading') return fill(el, h('p', {}, t(S.offline ? 'loading.retry' : 'loading')));
+
+  if (m === 'landing') {
+    const last = store.get('gs:last');
+    const title = field(t('start.party'), false, { placeholder: t('start.party.ph'), maxLength: 40, required: true });
+    const name = field(t('start.name'), false, { placeholder: t('start.name.ph'), maxLength: 24, required: true, autocomplete: 'given-name' });
+    const note = h('p', { class: 'note', role: 'status' }, t('start.note'));
+    const btn = h('button', { class: 'btn', type: 'submit' }, t('start.go'));
+    const form = h('form', {
+      onsubmit: (e) => {
+        e.preventDefault();
+        run(note, btn, async () => {
+          const out = await api('create', { title: title.input.value, name: name.input.value, p: undefined });
+          S.p = out.party.id;
+          remember(out);
+          history.replaceState(null, '', partyPath(S.p));
+          keepPrivate();
+          if (document.activeElement) document.activeElement.blur();
+          apply(out, true);
+          scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+        });
+      },
+    }, title, name, btn, note);
+    return fill(el,
+      h('h2', {}, t('start.title')),
+      last ? h('p', {}, h('a', { href: partyPath(last.id), class: 'link' }, t('start.back', { title: last.title }))) : null,
+      form);
+  }
+
+  if (m === 'missing') {
+    return fill(el,
+      h('h2', {}, t('missing.title')),
+      h('p', {}, t('missing.body')),
+      h('p', {}, h('a', { href: GS.homePath(), class: 'link' }, t('missing.cta'))));
+  }
+
+  if (m === 'join') {
+    const n = d.players.length;
+    const owner = d.players.find((p) => p.owner);
+    const name = field(t('join.name'), false, { placeholder: t('join.name.ph'), maxLength: 24, required: true, autocomplete: 'given-name' });
+    const wish = field(t('join.wish'), true, { placeholder: t('join.wish.ph'), maxLength: 140 }, t('join.wish.help'));
+    const email = d.emailEnabled ? field(t('join.email'), true, { type: 'email', maxLength: 120, autocomplete: 'email', inputMode: 'email' }, t('join.email.help')) : null;
+    const note = h('p', { class: 'note', role: 'status' });
+    const btn = h('button', { class: 'btn', type: 'submit' }, t('join.go'));
+    const form = h('form', {
+      onsubmit: (e) => {
+        e.preventDefault();
+        run(note, btn, async () => {
+          const out = await api('join', { name: name.input.value, wish: wish.input.value, email: email ? email.input.value : '' });
+          remember(out);
+          if (document.activeElement) document.activeElement.blur();
+          apply(out, true);
+        });
+      },
+    }, name, wish, email, btn, note);
+    return fill(el,
+      h('h2', {}, t('join.title')),
+      h('p', {}, (owner ? t('join.invited', { name: owner.name }) : t('join.invited.anon')) + ' ' + t('join.count', { n })),
+      form,
+      S.creds === null && n > 0 ? h('p', { class: 'note' }, t('join.already')) : null);
+  }
+
+  if (m === 'closed') {
+    return fill(el, h('h2', {}, t('closed.title')), h('p', {}, t('closed.body')));
+  }
+
+  // Signed-up modes share the drawer for a person's own details.
+  const mine = () => {
+    const name = field(t('edit.name'), false, { value: d.me.name, maxLength: 24, required: true, disabled: d.party.status !== 'open' });
+    const wish = field(t('join.wish'), true, { value: d.me.wish, maxLength: 140, placeholder: t('join.wish.ph') }, t('join.wish.help'));
+    const email = d.emailEnabled ? field(t('join.email'), true, { type: 'email', value: d.me.email, maxLength: 120, inputMode: 'email' }) : null;
+    const note = h('p', { class: 'note', role: 'status' });
+    const btn = h('button', { class: 'btn small quiet', type: 'submit' }, t('save'));
+    const form = h('form', {
+      onsubmit: (e) => {
+        e.preventDefault();
+        run(note, btn, async () => {
+          const out = await api('me', { name: name.input.value, wish: wish.input.value, ...(email ? { email: email.input.value } : {}) });
+          S.data = out;
+          el.dataset.sig = '';
+          toast(t('saved'));
+          render();
+        });
+      },
+    }, name, wish, email, h('div', { class: 'row' }, btn), note);
+    return h('details', {}, h('summary', {}, t('edit.title')), h('div', {}, form));
+  };
+  const personal = (open) => h('details', { open },
+    h('summary', {}, t('link.mine')),
+    h('div', {}, h('p', { class: 'note' }, t('link.mine.help')), linkRow(myLink(), t('link.mine'))));
+
+  if (m === 'waiting') {
+    const owner = d.players.find((p) => p.owner);
+    return fill(el,
+      h('h2', {}, t('wait.title', { name: d.me.name })),
+      h('p', {}, d.me.host ? t('wait.host') : owner ? t('wait.guest', { name: owner.name }) : t('wait.guest.anon')),
+      personal(true),
+      mine(),
+      d.me.owner ? null : confirmButton(t('leave'), t('leave.ask'), t('leave.yes'), async () => {
+        await run(null, null, async () => {
+          const out = await api('leave');
+          S.creds = null;
+          store.del('gs:' + S.p);
+          apply(out, true);
+        });
+      }, 'link'));
+  }
+
+  if (m === 'ready') {
+    el.className = 'card center';
+    // Their token carries their initial. Tapping it, dragging it onto the machine or tapping the slot drops it in.
+    const initial = [...d.me.name.trim()][0] || '★';
+    return fill(el,
+      h('h2', {}, t('ready.title')),
+      h('p', {}, t('ready.body')),
+      Gacha.makeToken(initial.toUpperCase(), t('ready.go'), (dragged) => crank(false, dragged)),
+      h('p', { class: 'note' }, t('ready.token.help')));
+  }
+
+  // revealed
+  el.className = 'card center';
+  fill(el,
+    h('p', { class: 'slip-label' }, t('reveal.label')),
+    h('p', { class: 'who' }, d.match ? d.match.name : '…'),
+    h('p', { class: 'hint' }, d.match && d.match.wish ? t('reveal.hint', { wish: d.match.wish }) : t('reveal.nohint')),
+    h('p', { class: 'note' }, t('reveal.secret')),
+    h('button', { class: 'link', type: 'button', onclick: () => crank(true) }, t('reveal.replay')),
+    h('div', { class: 'stack wide' }, personal(false), mine()));
+}
+
+function renderRoster(el) {
+  const d = S.data;
+  const drawn = d.party.status === 'drawn';
+  const tags = d.players.map((p, i) => {
+    const me = d.me && d.me.id === p.id;
+    // Tapping a name makes that person's capsule hop in the machine.
+    const tag = h('button', { class: 'tag' + (me ? ' me' : '') + (p.opened ? ' opened' : ''), type: 'button', onclick: () => Gacha.hop(i) },
+      h('i', { 'aria-hidden': 'true' }), h('span', {}, p.name),
+      me ? h('em', {}, t('roster.you')) : null,
+      p.host ? h('em', {}, t('roster.host')) : null,
+      p.opened ? h('em', {}, t('roster.opened')) : null);
+    tag.style.setProperty('--c', COLORS[i % COLORS.length]);
+    return h('li', {}, tag);
+  });
+  fill(el,
+    h('h2', {}, t('roster.title'), h('small', {}, t('roster.count', { n: d.players.length }))),
+    h('ul', { class: 'tags' }, tags),
+    drawn ? h('p', { class: 'note' }, t('roster.legend')) : null);
+}
+
+// The invite link, and a QR code of it for friends who are in the same room.
+function renderHostInvite(el) {
+  const box = h('div', { class: 'qr', hidden: true });
+  const toggle = h('button', { class: 'link', type: 'button', 'aria-expanded': 'false' }, t('desk.qr'));
+  toggle.onclick = async () => {
+    if (!box.hidden) { box.hidden = true; toggle.textContent = t('desk.qr'); toggle.setAttribute('aria-expanded', 'false'); return; }
+    try {
+      if (!box.firstChild) {
+        const canvas = h('canvas', { role: 'img', 'aria-label': t('desk.qr.label') });
+        (await import('/qr.js')).drawQr(canvas, inviteLink());
+        box.append(canvas, h('small', {}, t('desk.qr.help')));
+      }
+      box.hidden = false;
+      toggle.textContent = t('desk.qr.hide');
+      toggle.setAttribute('aria-expanded', 'true');
+    } catch { toast(t('err.offline')); }
+  };
+  fill(el, h('label', {}, t('desk.invite')), linkRow(inviteLink(), t('desk.invite')), h('div', {}, toggle), box);
+}
+
+function renderHostDraw(el) {
+  const d = S.data;
+  const n = d.players.length;
+  if (d.party.status === 'open') {
+    const short = n < d.party.min;
+    const btn = h('button', {
+      class: 'btn', type: 'button', disabled: short,
+      onclick: () => {
+        fill(el,
+          h('p', {}, h('strong', {}, t('desk.draw.ask', { n })), ' ' + t('desk.draw.ask2')),
+          h('div', { class: 'row' },
+            h('button', {
+              class: 'btn', type: 'button',
+              onclick: (e) => run(null, e.target, async () => { const out = await api('draw'); S.emailed = out.emailed || null; apply(out, true); }),
+            }, t('desk.draw.yes')),
+            h('button', { class: 'btn quiet', type: 'button', onclick: () => renderHostDraw(el) }, t('desk.draw.no'))));
+      },
+    }, t('desk.draw', { n }));
+    return fill(el, h('p', {}, short ? t('desk.short', { min: d.party.min, n }) : t('desk.wait')), btn);
+  }
+  const k = d.players.filter((p) => p.opened).length;
+  const msg = t('desk.announce.text', { title: d.party.title, link: inviteLink() });
+  fill(el,
+    h('p', {}, h('strong', {}, t('desk.drawn')), ' ' + t('desk.opened', { k, n, count: k })),
+    S.emailed && S.emailed.sent ? h('p', { class: 'note good' }, t('desk.emailed', { n: S.emailed.sent })) : null,
+    S.emailed && S.emailed.failed ? h('p', { class: 'note bad' }, t('desk.email.fail')) : null,
+    h('button', { class: 'btn quiet', type: 'button', onclick: () => copy(msg) }, t('desk.announce')),
+    confirmButton(t('desk.undo'), t('desk.undo.ask'), t('desk.undo.yes'), async () => {
+      await run(null, null, async () => { const out = await api('reset'); S.emailed = null; apply(out, true); });
+    }, 'link'));
+}
+
+function renderHostDetails(el) {
+  const { party, me } = S.data;
+  const title = field(t('desk.party'), false, { value: party.title, maxLength: 40, required: true });
+  const budget = field(t('desk.budget'), true, { value: party.budget, maxLength: 24, placeholder: t('desk.budget.ph') });
+  const date = field(t('desk.date'), true, { value: party.date, maxLength: 40, placeholder: t('desk.date.ph') });
+  const note = h('p', { class: 'note', role: 'status' });
+  const btn = h('button', { class: 'btn small quiet', type: 'submit' }, t('desk.save'));
+  fill(el, h('form', {
+    onsubmit: (e) => {
+      e.preventDefault();
+      run(note, btn, async () => {
+        const out = await api('settings', { title: title.input.value, budget: budget.input.value, date: date.input.value });
+        if (document.activeElement) document.activeElement.blur();
+        apply(out);
+        toast(t('saved'));
+      });
+    },
+  }, title, budget, date, h('div', { class: 'row' }, btn), note),
+    me.owner ? confirmButton(t('desk.delete'), t('desk.delete.ask'), t('desk.delete.yes'), async () => {
+      await run(null, null, async () => {
+        await api('destroy');
+        const last = store.get('gs:last');
+        if (last && last.id === S.p) store.del('gs:last');
+        store.del('gs:' + S.p);
+        location.href = GS.homePath();
+      });
+    }, 'link') : null);
+}
+
+function renderHostPeople(el) {
+  const d = S.data;
+  const others = d.players.filter((p) => p.id !== d.me.id);
+  if (!others.length) return fill(el, h('p', {}, t('desk.people.empty')));
+  const act = (action, body) => run(null, null, async () => apply(await api(action, body), true));
+  fill(el, h('ul', { class: 'people' }, others.map((p) => {
+    const rescue = S.rescue && S.rescue.pid === p.id ? S.rescue : null;
+    return h('li', {},
+      h('span', { class: 'n' }, p.name, p.host ? ` (${t('roster.host')})` : ''),
+      h('div', { class: 'row flow-wrap' },
+        p.owner ? null : h('button', { class: 'btn small quiet', type: 'button', onclick: () => act('cohost', { target: p.id, on: !p.host }) }, t(p.host ? 'desk.cohost.off' : 'desk.cohost.on')),
+        h('button', {
+          class: 'btn small quiet', type: 'button',
+          onclick: () => run(null, null, async () => { const out = await api('relink', { target: p.id }); S.rescue = { pid: p.id, link: out.link }; apply(out, true); }),
+        }, t('desk.relink')),
+        p.owner || d.party.status !== 'open' ? null : confirmButton(t('desk.kick'), t('desk.kick.ask', { name: p.name }), t('desk.kick.yes'), () => act('kick', { target: p.id }))),
+      rescue ? h('div', { class: 'field' },
+        h('small', {}, t('desk.relink.help', { name: p.name })),
+        linkRow(rescue.link, t('desk.relink.label', { name: p.name }))) : null);
+  })));
+}
+
+// ---------- boot + polling ----------
+const seg = location.pathname.split('/').filter(Boolean);
+const q = new URLSearchParams(location.search).get('p');
+const trimPath = (p) => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p).toLowerCase();
+const isHomePath = GS.langs.some((l) => trimPath(l.path) === trimPath(location.pathname)) || location.pathname === '/index.html';
+if (seg.length === 1 && SLUG.test(seg[0])) S.p = seg[0];
+else if (q) { if (OLD_ID.test(q) || SLUG.test(q)) S.p = q; else { S.p = 'x'; S.missing = true; } }
+else if (!isHomePath) { S.p = 'x'; S.missing = true; } // any other address is a mistyped party link
+const k = location.hash.match(/^#k=(p[a-z0-9]+)[.]([A-Za-z0-9_-]+)$/);
+if (S.p && k) {
+  S.creds = { pid: k[1], token: k[2] };
+  store.set('gs:' + S.p, S.creds);
+  history.replaceState(null, '', location.pathname + location.search);
+} else if (S.p) {
+  S.creds = store.get('gs:' + S.p);
+}
+if (S.p) keepPrivate();
+async function refresh() {
+  if (!S.p || S.missing) return;
+  try {
+    const out = await api('state');
+    S.offline = false;
+    if (S.creds) store.set('gs:last', { id: S.p, title: out.party.title });
+    apply(out);
+  } catch (e) {
+    if (e.code === 'no_party') { S.missing = true; S.data = null; render(true); }
+    else if (!S.data) { S.offline = true; render(); }
+  }
+}
+GS.onLang(() => render(true));
+render();
+refresh();
+// Poll briskly while someone is around, then back off so an idle tab costs almost nothing.
+let tick = 0;
+let lastActive = Date.now();
+const poke = () => { lastActive = Date.now(); };
+['pointerdown', 'keydown', 'scroll'].forEach((ev) => addEventListener(ev, poke, { passive: true }));
+setInterval(() => {
+  if (document.hidden || Gacha.isBusy()) return;
+  tick++;
+  const idle = Date.now() - lastActive;
+  const drawn = S.data && S.data.party.status === 'drawn';
+  const every = idle > 30 * 60e3 ? 40 : idle > 5 * 60e3 || drawn ? 4 : 1;
+  if (tick % every === 0) refresh();
+}, 8000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { poke(); refresh(); } });
+})();

@@ -1,0 +1,20 @@
+[
+  {
+    "code": "en",
+    "path": "/",
+    "htmlLang": "en",
+    "ogLocale": "en_US",
+    "font": "",
+    "label": "EN",
+    "ogImage": "/og.png"
+  },
+  {
+    "code": "zh-TW",
+    "path": "/zh-tw",
+    "htmlLang": "zh-Hant-TW",
+    "ogLocale": "zh_TW",
+    "font": "https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@400;700&display=swap",
+    "label": "中文",
+    "ogImage": "/og-zh-tw.png"
+  }
+]
