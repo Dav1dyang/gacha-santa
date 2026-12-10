@@ -360,7 +360,7 @@ export function createToy(canvas, { reduced = false, labels = {} } = {}) {
   const ledMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.4, emissive: 0x000000 });
   add(disc3(0.058, 0.03, clay(SNOW), 24), -0.42, SLOT.y, FRONT + 0.03);
   add(ball(0.04, ledMat, 1, 1, 0.7), -0.42, SLOT.y, FRONT + 0.045).castShadow = false;
-  const funnel = add(slab(0.13, 0.31, 0.05, 0.06, satin(BUTTER)), SLOT.x, SLOT.y, FRONT + 0.04); // lips that guide the coin
+  add(slab(0.13, 0.31, 0.05, 0.06, satin(BUTTER)), SLOT.x, SLOT.y, FRONT + 0.04); // lips that guide the coin
   const slit = add(new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.22), flat(PLUM)), SLOT.x, SLOT.y, FRONT + 0.067);
   const slotGlow = art(0.32, 0.5, (g, w, h) => {
     g.lineWidth = w * 0.09; g.strokeStyle = '#FFF2B8';
@@ -437,7 +437,6 @@ export function createToy(canvas, { reduced = false, labels = {} } = {}) {
   const cap = ball(0.05, clay(SNOW), 1, 1, 0.6);
   cap.position.z = 0.27;
   dial.add(knurl, dialFace, decal, grip, cap);
-  const dialParts = [knurl, dialFace, grip, cap];
 
   // ---------- capsules: a colored top with a tiny face, a cream bottom ----------
   const topGeo = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -625,9 +624,17 @@ export function createToy(canvas, { reduced = false, labels = {} } = {}) {
   const toNdc = (ev) => { const r = canvas.getBoundingClientRect(); ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1); return r; };
   const onScreen = (obj, rect) => { obj.getWorldPosition(tmp).project(camera); return { x: rect.left + ((tmp.x + 1) / 2) * rect.width, y: rect.top + ((1 - tmp.y) / 2) * rect.height }; };
   const hits = (list) => ray.intersectObjects(list, true).length > 0;
+  // Fingers are blunt and the machine is small on a phone: the handle and the slot answer a touch anywhere
+  // within a generous circle around them, measured on the screen.
+  const tmp2 = new THREE.Vector3();
+  function within(obj, reach, ev, rect) {
+    const c = onScreen(obj, rect);
+    obj.getWorldPosition(tmp2).add(tmp.set(reach, 0, 0).applyQuaternion(rig.quaternion)).project(camera);
+    const edgeX = rect.left + ((tmp2.x + 1) / 2) * rect.width;
+    return Math.hypot(ev.clientX - c.x, ev.clientY - c.y) <= Math.max(22, Math.abs(edgeX - c.x));
+  }
   // Small parts that answer a tap, the way you would fiddle with a real machine while you wait.
   const fidgets = [
-    { name: 'slot', parts: [funnel, slit], act() {} },
     { name: 'return', parts: [returnBtn], act() { tween(220, (k) => { returnBtn.position.z = FRONT + 0.035 - Math.sin(k * Math.PI) * 0.03; }); } },
     { name: 'door', parts: [flap, pull], act() { tween(700, (k) => { flapHinge.rotation.x = -Math.sin(k * Math.PI) * 0.75 * (1 - k * 0.4); }); } },
     { name: 'hat', parts: [cone, brim, pom], act() { tween(900, (k) => { hat.rotation.z = HAT_TILT + Math.sin(k * Math.PI * 5) * 0.25 * (1 - k); }); } },
@@ -638,7 +645,7 @@ export function createToy(canvas, { reduced = false, labels = {} } = {}) {
   canvas.addEventListener('pointerdown', (ev) => {
     const rect = toNdc(ev);
     ray.setFromCamera(ndc, camera);
-    if (hits(dialParts)) {
+    if (within(dial, 0.42, ev, rect)) {
       ev.preventDefault();
       try { canvas.setPointerCapture(ev.pointerId); } catch {}
       const c = onScreen(dial, rect);
@@ -647,6 +654,7 @@ export function createToy(canvas, { reduced = false, labels = {} } = {}) {
       emit(mode === 'locked' ? 'locked' : 'grab');
       return;
     }
+    if (within(slit, 0.2, ev, rect)) { emit('fidget', 'slot'); return; }
     for (const f of fidgets) {
       if (hits(f.parts)) { f.act(); emit('fidget', f.name); return; }
     }
@@ -679,9 +687,9 @@ export function createToy(canvas, { reduced = false, labels = {} } = {}) {
       emit('turn', Math.abs(d) / (Math.PI * 4));
       return;
     }
-    toNdc(ev);
+    const rect = toNdc(ev);
     ray.setFromCamera(ndc, camera);
-    canvas.style.cursor = hits(dialParts) ? 'grab' : fidgets.some((f) => hits(f.parts)) ? 'pointer' : '';
+    canvas.style.cursor = within(dial, 0.42, ev, rect) ? 'grab' : within(slit, 0.2, ev, rect) || fidgets.some((f) => hits(f.parts)) ? 'pointer' : '';
   });
   const letGo = () => {
     drag = null;

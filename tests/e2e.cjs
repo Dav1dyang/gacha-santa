@@ -115,9 +115,9 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await ben.waitForSelector('#main .token');
   const dial = (await ben.evaluate(() => window.Gacha.points())).dial;
   const hint = ben.waitForSelector('.toast', { state: 'attached' }).then((n) => n.textContent());
-  await ben.mouse.move(dial.x + 24, dial.y);
+  await ben.mouse.move(dial.x + 12, dial.y);
   await ben.mouse.down();
-  await ben.mouse.move(dial.x, dial.y + 24, { steps: 3 });
+  await ben.mouse.move(dial.x, dial.y + 12, { steps: 3 });
   await ben.mouse.up();
   check('locked handle explains itself', (await hint).includes('token'));
   check('still not revealed', await ben.locator('#stage').isHidden());
@@ -136,9 +136,9 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await snap(ben, 'e2e-phone-crank');
   // turn the handle with a finger: circles around the dial
   const c = (await ben.evaluate(() => window.Gacha.points())).dial;
-  await ben.mouse.move(c.x + 26, c.y);
+  await ben.mouse.move(c.x + 14, c.y);
   await ben.mouse.down();
-  for (let i = 1; i <= 2.4 * 16; i++) { const a = (i / 16) * Math.PI * 2; await ben.mouse.move(c.x + Math.cos(a) * 26, c.y + Math.sin(a) * 26); }
+  for (let i = 1; i <= 2.4 * 16; i++) { const a = (i / 16) * Math.PI * 2; await ben.mouse.move(c.x + Math.cos(a) * 30, c.y + Math.sin(a) * 30); }
   await ben.mouse.up();
   await ben.waitForSelector('#stage:not([hidden])', { timeout: 20000 });
   check('two turns of the handle drop the capsule', true);
