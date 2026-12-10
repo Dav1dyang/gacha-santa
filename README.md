@@ -112,4 +112,6 @@ docs/interaction.md   every state of the machine, what each part does, and the e
 
 Built by [David Yang](https://github.com/Dav1dyang) with Claude. Uses three.js (MIT) and qrcode-generator (MIT). Fonts: Fredoka, Nunito and Chiron GoRound TC (SIL Open Font License) from Google Fonts.
 
-No license has been chosen yet, so for now the code is published for reading and learning. Open an issue if you would like to reuse it.
+## License
+
+[MIT](LICENSE). Use it, change it, run your own.
