@@ -15,7 +15,7 @@ const words = (code) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 's
 
   // 1. The machine on a clear background, once per language (the display card carries words).
   async function machine(pathname, width) {
-    const page = await browser.newPage({ viewport: { width: 900, height: 900 }, deviceScaleFactor: 2, bypassCSP: true });
+    const page = await browser.newPage({ viewport: { width: 900, height: 1000 }, deviceScaleFactor: 2, bypassCSP: true });
     await page.goto(base + pathname, { waitUntil: 'networkidle' });
     await page.waitForSelector('#machine.live');
     await page.addStyleTag({ content: `html,body{background:none!important} .machine{width:${width}px!important;max-width:none!important} .machine .poster{display:none}` });
@@ -48,15 +48,15 @@ const words = (code) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 's
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;800&display=swap">
       ${fontLink ? `<link rel="stylesheet" href="${fontLink}">` : ''}
       <style>
-        body{margin:0;width:1200px;height:630px;overflow:hidden;position:relative;color:#1F2347;background-color:#EEF2FB;
-          background-image:radial-gradient(#D6DEF2 2.4px,transparent 2.9px),radial-gradient(#D6DEF2 1.5px,transparent 2px);background-size:64px 64px,40px 40px;background-position:0 0,20px 30px;
+        body{margin:0;width:1200px;height:630px;overflow:hidden;position:relative;color:#29204D;background-color:#E7EAFC;
+          background-image:radial-gradient(rgba(41,32,77,.075) 2.4px,transparent 2.9px),radial-gradient(rgba(41,32,77,.075) 1.5px,transparent 2px),linear-gradient(180deg,#E7EAFC 20%,#FFF1DE);background-size:64px 64px,40px 40px,100% 100%;background-position:0 0,20px 30px,0 0;
           font-family:Nunito,'Chiron GoRound TC',sans-serif}
-        .mark{position:absolute;left:76px;top:64px;display:flex;align-items:center;gap:14px;font:600 34px Fredoka,'Chiron GoRound TC',sans-serif;color:#D2353F}
-        .mark i{width:34px;height:34px;border-radius:50%;background:linear-gradient(#EC5A5F 50%,#FFFDF8 50%);box-shadow:0 0 0 3px rgba(31,35,71,.2)}
+        .mark{position:absolute;left:76px;top:64px;display:flex;align-items:center;gap:14px;font:600 34px Fredoka,'Chiron GoRound TC',sans-serif;color:#C22F3B}
+        .mark i{width:34px;height:34px;border-radius:50%;background:linear-gradient(#EF6567 50%,#FFFDF9 50%);box-shadow:0 0 0 3px rgba(41,32,77,.18)}
         h1{position:absolute;left:76px;top:168px;width:600px;margin:0;font:700 ${d.size}px/1.04 Fredoka,'Chiron GoRound TC',sans-serif;letter-spacing:-.5px}
-        p{position:absolute;left:76px;top:${d.subTop}px;width:560px;margin:0;font-weight:600;font-size:31px;line-height:1.35;color:#565B86}
-        .free{position:absolute;left:76px;bottom:66px;font:600 28px Fredoka,'Chiron GoRound TC',sans-serif;color:#fff;background:#D2353F;padding:12px 28px;border-radius:99px;box-shadow:0 6px 0 #A8222F}
-        img{position:absolute;right:28px;top:-12px;height:690px}
+        p{position:absolute;left:76px;top:${d.subTop}px;width:560px;margin:0;font-weight:600;font-size:31px;line-height:1.35;color:#5A5480}
+        .free{position:absolute;left:76px;bottom:66px;font:600 28px Fredoka,'Chiron GoRound TC',sans-serif;color:#fff;background:#CC323E;padding:12px 28px;border-radius:99px;box-shadow:0 6px 0 #AF2934}
+        img{position:absolute;right:56px;top:-34px;height:700px}
       </style></head><body>
       <div class="mark"><i></i>Gacha Santa</div><h1>${d.title}</h1><p>${d.sub}</p><div class="free">${d.free}</div>
       <img src="data:image/png;base64,${png.toString('base64')}"></body></html>`, { waitUntil: 'networkidle' });
@@ -72,7 +72,7 @@ const words = (code) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 's
 
   // 3. Home-screen icon, 180 x 180.
   await tool.setViewportSize({ width: 180, height: 180 });
-  await tool.setContent(`<body style="margin:0;width:180px;height:180px;background:#EEF2FB;display:grid;place-items:center">${fs.readFileSync(out('favicon.svg'), 'utf8').replace('<svg ', '<svg width="132" height="132" ')}</body>`);
+  await tool.setContent(`<body style="margin:0;width:180px;height:180px;background:#E7EAFC;display:grid;place-items:center">${fs.readFileSync(out('favicon.svg'), 'utf8').replace('<svg ', '<svg width="132" height="132" ')}</body>`);
   await tool.screenshot({ path: out('apple-touch-icon.png') });
 
   await browser.close();

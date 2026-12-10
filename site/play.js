@@ -3,7 +3,7 @@
 (() => {
 'use strict';
 const t = window.t;
-const COLORS = ['#EC5A5F', '#FFC94A', '#62AEEA', '#6FD2AC', '#A98BF0', '#FF9F6B'];
+const COLORS = ['#FB817F', '#FAD86F', '#80BDFB', '#80DAAC', '#BD9FF2', '#F9A870'];
 const $ = (s, r = document) => r.querySelector(s);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const touchy = matchMedia('(pointer: coarse)').matches;
@@ -102,7 +102,7 @@ async function loadToy() {
       buzz(8);
       if (part === 'slot' && token && !busy) return token.go(false);
       if (part === 'hat') return sfx.jingle();
-      if (part === 'flap') return sfx.tap();
+      if (part === 'door') return sfx.tap();
       sfx.click();
     });
     frame.classList.add('live');
