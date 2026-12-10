@@ -239,7 +239,12 @@ function region(id, sig, fn, force) {
 function apply(data, force) {
   S.data = data;
   S.missing = false;
-  if (data.authFailed) { S.creds = null; forget(S.p); }
+  if (data.authFailed) {
+    // Only the key that was just refused is thrown away. A different one in storage came from another tab.
+    const kept = store.get('gs:' + S.p);
+    if (!kept || !S.creds || sameKey(kept, S.creds)) forget(S.p);
+    S.creds = null;
+  }
   else if (data.me) jot(S.p, { title: data.party.title, at: Math.max(OPENED, (notes()[S.p] || {}).at || 0), s: stage(data) });
   render(force);
 }
@@ -289,7 +294,7 @@ function render(force) {
 }
 
 // ---------- home page: the parties this device has joined ----------
-const P = { all: false, ask: null, host: {}, checked: 0 };
+const P = { all: false, ask: null, host: {}, checked: 0, run: 0 };
 const tint = (id) => COLORS[[...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) % COLORS.length];
 function renderParties() {
   const el = $('#parties');
@@ -323,6 +328,7 @@ function focusAfterForget() {
   if (first) return first.focus();
   const main = $('#main');
   main.tabIndex = -1;
+  main.addEventListener('blur', () => main.removeAttribute('tabindex'), { once: true });
   main.focus({ preventScroll: true });
 }
 function partyRow(p) {
@@ -352,11 +358,13 @@ function partyRow(p) {
 // waiting moves to the top. Only its name and how far along it is are kept. The match in the answer is not.
 async function checkParties() {
   P.checked = Date.now();
+  const run = ++P.run; // a newer check makes an older one's late answers stale
   const queue = known();
   const look = async () => {
     for (let p = queue.shift(); p; p = queue.shift()) {
       try {
         const d = await api('state', { p: p.id, pid: p.creds.pid, token: p.creds.token });
+        if (run !== P.run) return;
         if (!d.me) { if (sameKey(store.get('gs:' + p.id), p.creds)) forget(p.id); continue; } // this very key no longer opens the party
         jot(p.id, { title: d.party.title, s: stage(d) });
         P.host[p.id] = d.me.host;
@@ -366,7 +374,7 @@ async function checkParties() {
     }
   };
   await Promise.all([look(), look(), look(), look()]);
-  if (!S.p) renderParties();
+  if (!S.p && run === P.run) renderParties();
 }
 // A party page gets one quiet link to the others, and only when there are others.
 function renderOthers() {
