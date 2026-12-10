@@ -31,6 +31,7 @@ Organizer extras, all on the organizer desk: budget and exchange day, co-organiz
 | Who drew whom | Sent only to the person it belongs to, after their key checks out. Organizers see who has opened their capsule, not what was inside. |
 | The one exception | An organizer can make a new personal link for someone who is locked out. Whoever opens that link sees that person's match, and the old link stops working. The page says so at the moment it happens. |
 | Stored data | Party name, optional budget and date, names, optional gift hints. No tracking, no ads, no analytics. |
+| Language | Visitors in Taiwan get the Traditional Chinese page first (the hosting network reports the country; no address is stored). If you switch language by hand, that choice is kept in your browser and in one small cookie, `gs-lang`, holding only the language code. |
 | Retention | Every change renews a 60 day expiry, so a party deletes itself 60 days after its last change. The creator can delete it at any time. |
 | Search engines | Party pages send `noindex` and are not in the sitemap. |
 | Abuse | Creating, joining and guessing addresses are rate limited per network (best effort, in memory). A strict Content-Security-Policy allows only this site's own scripts. Everything people type is written to the page as text, never as markup. |
@@ -78,6 +79,8 @@ node tests/e2e.cjs          # in another
 2. Add an entry to `site/i18n/languages.json` (code, address path, `htmlLang`, button label, and an optional web font).
 
 The build writes a full page for that language at its path, adds it to the sitemap and the `hreflang` links, and the language button appears by itself. The build fails if a translation is missing a string.
+
+Which language someone sees first: one named in the address, then one they chose by hand before, then one picked by country, then their browser's language, then English. The country rule lives in `vercel.json` (visitors in Taiwan are sent `/zh-tw`). To send another country to another language, copy the three Taiwan rules there with that country's code and that language's path and code.
 
 ## How it is put together
 

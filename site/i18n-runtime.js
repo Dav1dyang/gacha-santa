@@ -5,9 +5,18 @@
 const { dict, langs } = window.I18N;
 const codes = langs.map((l) => l.code);
 const listeners = [];
+// A language somebody chose by hand is kept in two places: in this browser's storage, and in a small cookie
+// (gs-lang) so the server can send the right page straight away. It holds the language code and nothing else.
 const remember = {
-  get() { try { return localStorage.getItem('gs:lang'); } catch { return null; } },
-  set(v) { try { localStorage.setItem('gs:lang', v); } catch {} },
+  get() {
+    try { const v = localStorage.getItem('gs:lang'); if (v) return v; } catch {}
+    const m = document.cookie.match(/(?:^|; )gs-lang=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : null;
+  },
+  set(v) {
+    try { localStorage.setItem('gs:lang', v); } catch {}
+    try { document.cookie = `gs-lang=${encodeURIComponent(v)}; path=/; max-age=31536000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`; } catch {}
+  },
 };
 const trim = (p) => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p);
 const fromPath = () => {
@@ -23,14 +32,21 @@ function match(tag) {
   const base = low.split('-')[0];
   return codes.find((c) => c.toLowerCase().split('-')[0] === base) || null;
 }
-// An explicit choice in the address wins, then what this browser chose before, then the browser's own language.
+// Which language to show, in order:
+//   1. one named in the address (?lang=, or a language's own page such as /zh-tw)
+//   2. one this person chose by hand before
+//   3. the one the server picked from where they are (visitors in Taiwan are sent the Chinese page; see vercel.json)
+//   4. the browser's own language
+//   5. English
 function pick() {
   const asked = match(new URLSearchParams(location.search).get('lang'));
   if (asked) return asked;
   const path = fromPath();
   if (path) return path;
   const saved = match(remember.get());
-  if (saved) return saved;
+  if (saved) { remember.set(saved); return saved; } // keeps the cookie fresh
+  const served = match(document.documentElement.dataset.lang);
+  if (served && served !== codes[0]) return served; // not the default page, so the server chose it on purpose
   for (const tag of navigator.languages || [navigator.language]) {
     const m = match(tag);
     if (m) return m;

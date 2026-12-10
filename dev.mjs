@@ -20,8 +20,17 @@ const types = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8',
 };
 
+// The address rules in vercel.json, applied the way Vercel applies them: a rule counts when every "has"
+// condition holds and no "missing" one does. (Send an x-vercel-ip-country header to pretend to be somewhere.)
+const cookiesOf = (req) => Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((pair) => pair[0]));
+function holds(cond, req) {
+  const v = cond.type === 'header' ? req.headers[cond.key.toLowerCase()] : cond.type === 'cookie' ? cookiesOf(req)[cond.key] : undefined;
+  return v !== undefined && (cond.value === undefined || v === cond.value);
+}
+const applies = (rule, pathname, req) =>
+  (rule.source === '/' ? pathname === '/' : PARTY.test(pathname)) && (rule.has || []).every((c) => holds(c, req)) && !(rule.missing || []).some((c) => holds(c, req));
+
 function find(pathname) {
-  if (PARTY.test(pathname)) return path.join(root, 'index.html');
   const clean = path.join(root, path.normalize(pathname));
   if (!clean.startsWith(root)) return null;
   for (const file of [clean, path.join(clean, 'index.html'), `${clean}.html`]) {
@@ -43,7 +52,10 @@ http
       res.json = (obj) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); };
       return handler(req, res);
     }
-    let file = find(url.pathname);
+    const turn = (rules.redirects || []).find((r) => applies(r, url.pathname, req));
+    if (turn) { res.statusCode = 307; res.setHeader('Location', turn.destination + url.search); return res.end(); }
+    const sent = rules.rewrites.find((r) => applies(r, url.pathname, req));
+    let file = find(sent ? sent.destination : url.pathname);
     if (!file) { res.statusCode = 404; file = path.join(root, '404.html'); }
     res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
     fs.createReadStream(file).pipe(res);

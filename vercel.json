@@ -5,26 +5,103 @@
   "outputDirectory": "public",
   "cleanUrls": true,
   "trailingSlash": false,
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "header",
+          "key": "x-vercel-ip-country",
+          "value": "TW"
+        }
+      ],
+      "missing": [
+        {
+          "type": "cookie",
+          "key": "gs-lang"
+        }
+      ],
+      "destination": "/zh-tw",
+      "permanent": false
+    }
+  ],
   "rewrites": [
-    { "source": "/:party([a-z]+-[a-z]+-[a-z]+-[0-9][0-9])", "destination": "/" }
+    {
+      "source": "/:party([a-z]+-[a-z]+-[a-z]+-[0-9][0-9])",
+      "has": [
+        {
+          "type": "cookie",
+          "key": "gs-lang",
+          "value": "zh-TW"
+        }
+      ],
+      "destination": "/zh-tw"
+    },
+    {
+      "source": "/:party([a-z]+-[a-z]+-[a-z]+-[0-9][0-9])",
+      "has": [
+        {
+          "type": "header",
+          "key": "x-vercel-ip-country",
+          "value": "TW"
+        }
+      ],
+      "missing": [
+        {
+          "type": "cookie",
+          "key": "gs-lang"
+        }
+      ],
+      "destination": "/zh-tw"
+    },
+    {
+      "source": "/:party([a-z]+-[a-z]+-[a-z]+-[0-9][0-9])",
+      "destination": "/"
+    }
   ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "Permissions-Policy", "value": "accelerometer=(self), gyroscope=(self), camera=(), microphone=(), geolocation=()" },
-        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "accelerometer=(self), gyroscope=(self), camera=(), microphone=(), geolocation=()"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        }
       ]
     },
     {
       "source": "/:party([a-z]+-[a-z]+-[a-z]+-[0-9][0-9])",
-      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
     },
     {
       "source": "/api/(.*)",
-      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }, { "key": "Cache-Control", "value": "no-store" }]
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
     }
   ]
 }

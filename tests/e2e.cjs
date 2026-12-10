@@ -216,6 +216,23 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await home.waitForFunction(() => document.querySelector('#main h2'));
   check('an old-style link to a deleted party says so', (await home.textContent('#main')).includes('找不到'));
 
+  // ---------- language by place: Taiwan gets Chinese first, a choice made by hand is remembered ----------
+  const twCtx = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 390, height: 844 }, locale: 'en-US', extraHTTPHeaders: { 'x-vercel-ip-country': 'TW' } });
+  const tw = await twCtx.newPage();
+  pages.push(['Taiwan', tw]);
+  await tw.goto(base + '/', { waitUntil: 'networkidle' });
+  check('a visitor in Taiwan with an English phone gets the Chinese page', tw.url().endsWith('/zh-tw') && (await tw.textContent('h1')).includes('交換禮物抽籤產生器'), tw.url());
+  const twParty = await (await tw.request.get(`${base}/${slug}`)).text();
+  check('and a party link arrives in Chinese too', twParty.includes('lang="zh-Hant-TW"'));
+  await tw.click('[data-set-lang="en"]');
+  await tw.goto(base + '/', { waitUntil: 'networkidle' });
+  check('after they switch to English by hand, it stays English', tw.url() === base + '/' && (await tw.textContent('h1')).includes('Secret Santa generator'), tw.url());
+  check('on party links as well', (await (await tw.request.get(`${base}/${slug}`)).text()).includes('<html lang="en"'));
+  await twCtx.close();
+  pages.pop();
+  const usParty = await (await ana.request.get(`${base}/${slug}`)).text();
+  check('everywhere else the first page is English', usParty.includes('<html lang="en"') && (await (await ana.request.get(base + '/', { maxRedirects: 0 })).status()) === 200);
+
   // ---------- deleting ----------
   await ana.click('#host details >> nth=0 >> summary');
   await ana.click('#host-details .link');
