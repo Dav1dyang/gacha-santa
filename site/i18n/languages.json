@@ -6,7 +6,8 @@
     "ogLocale": "en_US",
     "font": "",
     "label": "EN",
-    "ogImage": "/og.png"
+    "ogImage": "/og.png",
+    "poster": "/machine.webp"
   },
   {
     "code": "zh-TW",
@@ -15,6 +16,7 @@
     "ogLocale": "zh_TW",
     "font": "https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@400;700&display=swap",
     "label": "中文",
-    "ogImage": "/og-zh-tw.png"
+    "ogImage": "/og-zh-tw.png",
+    "poster": "/machine-zh-tw.webp"
   }
 ]

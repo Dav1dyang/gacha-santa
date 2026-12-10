@@ -24,8 +24,9 @@ const words = (code) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 's
     await page.close();
     return png;
   }
-  const shotEn = await machine('/', 420);
-  const shotZh = await machine('/zh-tw', 420);
+  // ?bare leaves out the floor shadow, so the still picture sits well on light and dark pages alike.
+  const shotEn = await machine('/?bare=1', 420);
+  const shotZh = await machine('/zh-tw?bare=1', 420);
 
   const tool = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
   // PNG to WebP, done by the browser so no image library is needed.
@@ -39,8 +40,9 @@ const words = (code) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 's
     c.getContext('2d').drawImage(img, 0, 0);
     return c.toDataURL('image/webp', 0.88).split(',')[1];
   }, 'data:image/png;base64,' + png.toString('base64'));
-  // The poster is swapped for the live machine within a second, so one picture (English) serves every language.
+  // One still per language, because the display card and the price tag carry words.
   fs.writeFileSync(out('machine.webp'), Buffer.from(await toWebp(shotEn), 'base64'));
+  fs.writeFileSync(out('machine-zh-tw.webp'), Buffer.from(await toWebp(shotZh), 'base64'));
 
   // 2. Social cards, 1200 x 630.
   async function card(file, png, d, fontLink) {
@@ -76,5 +78,5 @@ const words = (code) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 's
   await tool.screenshot({ path: out('apple-touch-icon.png') });
 
   await browser.close();
-  console.log('Wrote machine.webp, og.png, og-zh-tw.png and apple-touch-icon.png to site/assets/');
+  console.log('Wrote machine.webp, machine-zh-tw.webp, og.png, og-zh-tw.png and apple-touch-icon.png to site/assets/');
 })();

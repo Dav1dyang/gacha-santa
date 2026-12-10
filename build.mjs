@@ -82,6 +82,7 @@ export async function build() {
       url: site,
       ogLocale: l.ogLocale,
       ogImage: site + (l.ogImage || '/og.png'),
+      poster: l.poster || '/machine.webp',
       home: l.path,
       repo: config.repo,
       alternates: robots ? '' : alternates,

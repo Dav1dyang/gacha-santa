@@ -3,7 +3,7 @@
 (() => {
 'use strict';
 const t = window.t;
-const COLORS = ['#FB817F', '#FAD86F', '#80BDFB', '#80DAAC', '#BD9FF2', '#F9A870'];
+const COLORS = ['#F59AB9', '#FAD86F', '#80BDFB', '#80DAAC', '#BD9FF2', '#F9A870'];
 const $ = (s, r = document) => r.querySelector(s);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const touchy = matchMedia('(pointer: coarse)').matches;
@@ -88,7 +88,8 @@ async function loadToy() {
     const probe = document.createElement('canvas');
     if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) return;
     const mod = await import('/toy3d.js');
-    toy = mod.createToy(canvas, { reduced, labels: labels() });
+    // ?bare draws the machine without its floor shadow; tools/render-assets.cjs uses it for the still poster.
+    toy = mod.createToy(canvas, { reduced, labels: labels(), bare: new URLSearchParams(location.search).has('bare') });
     toy.setCount(shown, false);
     toy.setMode(waiting ? 'locked' : 'free');
     toy.on('turn', (gain) => { if (onTurn) onTurn(gain); });

@@ -8,8 +8,9 @@
    - The ground runs from a cool periwinkle haze to warm cream. Blue-violet sits opposite the machine's
      red-orange on the wheel, so the machine stands out without any hard contrast.
    - Ink is a deep violet rather than black or navy, so text and shadows share the ground's hue.
-   - Capsules are six hues spaced around the wheel at one lightness and one strength, so none shouts.
-   - Butter is the one highlight (token, card, glow). Mint and periwinkle only ever mean "done" and "focus".
+   - Capsules are six pastel hues spaced around the wheel at similar lightness and strength, so none shouts.
+   - Butter is the one highlight (token, card, glow). On the page, mint and periwinkle only ever mean "done"
+     and "focus"; on the machine mint is the red's opposite, used for three small parts.
    Roughly 60% ground, 30% paper and ink, 10% red. */
 :root{
   --snow:#E7EAFC; --snow-2:#FFF1DE; --dot:rgba(41,32,77,.075); --paper:#FFFDF9; --ink:#29204D; --soft:#5A5480; --line:#DAD8EE;
