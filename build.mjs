@@ -107,7 +107,7 @@ export async function build() {
 
   // All wording, plus the code that picks a language, in one small file.
   fs.writeFileSync(out('i18n.js'), `window.I18N=${JSON.stringify({ dict, langs })};\n${read(src('i18n-runtime.js'))}`);
-  for (const file of ['style.css', 'app.js', 'play.js']) fs.copyFileSync(src(file), out(file));
+  for (const file of ['style.css', 'app.js', 'sound.js', 'play.js']) fs.copyFileSync(src(file), out(file));
   // The 3D machine and three.js, bundled into one file that loads after the page has painted.
   const shared = { bundle: true, format: 'esm', minify: true, target: 'es2020', legalComments: 'none', logLevel: 'warning' };
   await bundle({ ...shared, entryPoints: [src('toy3d.js')], outfile: out('toy3d.js'), banner: { js: '/* Gacha Santa 3D machine. Includes three.js (MIT License, https://threejs.org). */' } });

@@ -24,38 +24,21 @@ function el(tag, attrs, ...kids) {
   return n;
 }
 
-// ---------- sound: tiny synth blips, no audio files ----------
+// ---------- sound: synthesized effects from sound.js, no audio files ----------
 let muted = false;
 try { muted = localStorage.getItem('gs:mute') === '1'; } catch {}
 let actx = null;
-function blip(freq, dur, type, vol, slideTo, delay) {
+let kit = null;
+// Phones only start audio from a tap, so the first sound made during one wakes it up.
+function sound(name, arg) {
   if (muted) return;
   try {
-    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); kit = window.GachaSound.make(actx); }
     if (actx.state === 'suspended') actx.resume();
-    const at = actx.currentTime + (delay || 0);
-    const osc = actx.createOscillator();
-    const gain = actx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, at);
-    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, at + dur);
-    gain.gain.setValueAtTime(vol, at);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-    osc.connect(gain).connect(actx.destination);
-    osc.start(at);
-    osc.stop(at + dur + 0.02);
+    kit[name](arg);
   } catch {}
 }
-const sfx = {
-  tick: () => blip(1250, 0.035, 'square', 0.03),
-  tap: () => blip(620, 0.07, 'triangle', 0.09, 420),
-  drop: () => blip(210, 0.16, 'sine', 0.22, 80),
-  pop: () => { blip(523, 0.12, 'triangle', 0.12); blip(784, 0.14, 'triangle', 0.12, 0, 0.09); blip(1047, 0.28, 'triangle', 0.12, 0, 0.19); },
-  coin: () => { blip(2350, 0.09, 'sine', 0.13); blip(3500, 0.16, 'sine', 0.09, 0, 0.05); blip(180, 0.09, 'sine', 0.2, 90, 0.2); },
-  click: () => blip(880, 0.03, 'square', 0.05),
-  locked: () => { blip(170, 0.05, 'square', 0.07); blip(150, 0.05, 'square', 0.07, 0, 0.09); },
-  jingle: () => { blip(1760, 0.14, 'sine', 0.08); blip(2349, 0.2, 'sine', 0.07, 0, 0.09); },
-};
+const sfx = Object.fromEntries(['tick', 'tap', 'clack', 'click', 'locked', 'coin', 'drop', 'pop', 'jingle'].map((name) => [name, (arg) => sound(name, arg)]));
 const soundBtn = $('#sound');
 function showSound() {
   if (!soundBtn) return;
@@ -96,6 +79,7 @@ async function loadToy() {
     toy.on('detent', () => { buzz(6); sfx.tick(); });
     toy.on('poke', () => { buzz(8); sfx.tap(); });
     toy.on('coin', () => { buzz(18); sfx.coin(); });
+    toy.on('clack', (strength) => sfx.clack(strength));
     // A locked handle only rattles: remind them where the token goes.
     toy.on('locked', () => { buzz([18, 40, 18]); sfx.locked(); if (onLocked) onLocked(); });
     // The small parts answer a tap. Tapping the slot while a token is waiting drops it in.
@@ -107,6 +91,11 @@ async function loadToy() {
       sfx.click();
     });
     frame.classList.add('live');
+    // Hold the machine still while someone types, so the keyboard stays quick on phones.
+    const typing = (e) => e.target && e.target.tagName === 'INPUT' && !e.target.readOnly;
+    document.addEventListener('focusin', (e) => { if (typing(e) && !busy) toy.setPaused(true); });
+    document.addEventListener('focusout', (e) => { if (typing(e)) toy.setPaused(false); });
+    if (typing({ target: document.activeElement })) toy.setPaused(true);
     offerTilt();
   } catch {
     toy = null;

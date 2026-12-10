@@ -54,7 +54,7 @@ const words = (code) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 's
           background-image:radial-gradient(rgba(41,32,77,.075) 2.4px,transparent 2.9px),radial-gradient(rgba(41,32,77,.075) 1.5px,transparent 2px),linear-gradient(180deg,#E7EAFC 20%,#FFF1DE);background-size:64px 64px,40px 40px,100% 100%;background-position:0 0,20px 30px,0 0;
           font-family:Nunito,'Chiron GoRound TC',sans-serif}
         .mark{position:absolute;left:76px;top:64px;display:flex;align-items:center;gap:14px;font:600 34px Fredoka,'Chiron GoRound TC',sans-serif;color:#C22F3B}
-        .mark i{width:34px;height:34px;border-radius:50%;background:linear-gradient(#EF6567 50%,#FFFDF9 50%);box-shadow:0 0 0 3px rgba(41,32,77,.18)}
+        .mark i{width:34px;height:34px;border-radius:50%;background:linear-gradient(#EEF1FF 50%,#EF6567 50%);box-shadow:0 0 0 3px rgba(41,32,77,.18)}
         h1{position:absolute;left:76px;top:168px;width:600px;margin:0;font:700 ${d.size}px/1.04 Fredoka,'Chiron GoRound TC',sans-serif;letter-spacing:-.5px}
         p{position:absolute;left:76px;top:${d.subTop}px;width:560px;margin:0;font-weight:600;font-size:31px;line-height:1.35;color:#5A5480}
         .free{position:absolute;left:76px;bottom:66px;font:600 28px Fredoka,'Chiron GoRound TC',sans-serif;color:#fff;background:#CC323E;padding:12px 28px;border-radius:99px;box-shadow:0 6px 0 #AF2934}

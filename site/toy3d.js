@@ -274,11 +274,11 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     for (const side of [-1, 1]) { g.beginPath(); g.ellipse(side * s * 1.95, s * 0.55, s * 0.5, s * 0.3, 0, 0, Math.PI * 2); g.fill(); }
     g.restore();
   }
-  const miniCapsule = (g, x, y, r, color) => {
-    g.beginPath(); g.arc(x, y, r, Math.PI, 0); g.fillStyle = color; g.fill();
-    g.beginPath(); g.arc(x, y, r, 0, Math.PI); g.fillStyle = '#FFFDF9'; g.fill();
+  const miniCapsule = (g, x, y, r, color) => { // clear top, colored bottom with a face
+    g.beginPath(); g.arc(x, y, r, Math.PI, 0); g.fillStyle = 'rgba(221,228,255,.9)'; g.fill();
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI); g.fillStyle = color; g.fill();
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.lineWidth = Math.max(2, r * 0.1); g.strokeStyle = 'rgba(41,32,77,.16)'; g.stroke();
-    face(g, x, y - r * 0.42, r * 0.2);
+    face(g, x, y + r * 0.36, r * 0.2);
   };
 
   // display card in the top of the bin, where a real machine shows what is inside
@@ -402,8 +402,8 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     g.strokeStyle = '#29204D'; g.beginPath(); g.arc(w * 0.5, y, r, 0.6, Math.PI * 1.75); g.stroke(); // turn
     g.fillStyle = '#29204D'; g.beginPath(); g.moveTo(w * 0.5 + r * 1.25, y - r * 1.05); g.lineTo(w * 0.5 + r * 0.2, y - r * 1.0); g.lineTo(w * 0.5 + r * 0.95, y - r * 0.15); g.closePath(); g.fill();
     chevron(w * 0.65);
-    g.beginPath(); g.arc(w * 0.8, y, r, Math.PI, 0); g.fillStyle = '#F59AB9'; g.fill(); // capsule
-    g.beginPath(); g.arc(w * 0.8, y, r, 0, Math.PI); g.fillStyle = '#fff'; g.fill();
+    g.beginPath(); g.arc(w * 0.8, y, r, Math.PI, 0); g.fillStyle = '#DDE4FF'; g.fill(); // capsule
+    g.beginPath(); g.arc(w * 0.8, y, r, 0, Math.PI); g.fillStyle = '#F59AB9'; g.fill();
     g.beginPath(); g.arc(w * 0.8, y, r, 0, Math.PI * 2); g.strokeStyle = 'rgba(41,32,77,.35)'; g.lineWidth = h * 0.05; g.stroke();
   });
   add(steps, 0, SEAM - 0.2, D / 2 + 0.004);
@@ -464,12 +464,27 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   cap.position.z = 0.27;
   dial.add(knurl, dialFace, decal, grip, cap);
 
-  // ---------- capsules: a colored top with a tiny face, a cream bottom ----------
+  // ---------- capsules: a clear top over a colored bottom with a tiny face, and a rolled paper slip inside ----------
   const topGeo = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);
   const botGeo = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
   const bandGeo = new THREE.TorusGeometry(1.0, 0.04, 8, 40);
-  const white = satin(0xfffdf9);
-  const bandMat = new THREE.MeshStandardMaterial({ color: 0xf3ead9, roughness: 0.7 });
+  const deckGeo = new THREE.CircleGeometry(0.97, 32); // closes the colored half, so you cannot see through it from above
+  deckGeo.rotateX(-Math.PI / 2);
+  const rollGeo = new THREE.CylinderGeometry(0.27, 0.27, 1.02, 20);
+  const tieGeo = new THREE.TorusGeometry(0.28, 0.06, 8, 20);
+  const clearTop = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.24, roughness: 0.05, clearcoat: 1, envMapIntensity: 2.4, depthWrite: false });
+  const bandMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.6 });
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0xfff3e6, roughness: 1 });
+  const tieMat = clay(BODY);
+  // the slip of paper: candy stripes, the same ones the reveal card wears
+  const stripes = document.createElement('canvas');
+  stripes.width = stripes.height = 64;
+  { const g = stripes.getContext('2d'); g.fillStyle = '#FFF8EE'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#FFC9D6'; g.lineWidth = 11; for (let x = -64; x < 128; x += 32) { g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 64, 0); g.stroke(); } }
+  const stripeTex = new THREE.CanvasTexture(stripes);
+  stripeTex.colorSpace = THREE.SRGBColorSpace;
+  stripeTex.wrapS = stripeTex.wrapT = THREE.RepeatWrapping;
+  stripeTex.repeat.set(3, 2);
+  const rollMat = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.9 });
   const colorMats = new Map();
   function colorMat(hex) {
     if (colorMats.has(hex)) return colorMats.get(hex);
@@ -480,7 +495,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     g.fillStyle = hex;
     g.fillRect(0, 0, 512, 256);
     // The picture wraps once around the half sphere, so it is stretched sideways near the seam: squash the face to match.
-    face(g, 128, 152, 34, 0.62);
+    face(g, 128, 92, 34, 0.57);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
@@ -492,7 +507,15 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     const g = new THREE.Group();
     const band = new THREE.Mesh(bandGeo, bandMat);
     band.rotation.x = Math.PI / 2;
-    g.add(solid(new THREE.Mesh(topGeo, colorMat(hex))), solid(new THREE.Mesh(botGeo, white)), band);
+    const roll = new THREE.Group(); // the paper, leaning inside the clear half
+    const tie = new THREE.Mesh(tieGeo, tieMat);
+    tie.rotation.x = Math.PI / 2;
+    roll.add(new THREE.Mesh(rollGeo, rollMat), tie);
+    roll.position.set(0.05, 0.3, 0);
+    roll.rotation.set(0.25, 0, -0.5);
+    const lid = new THREE.Mesh(topGeo, clearTop);
+    lid.renderOrder = 2;
+    g.add(solid(new THREE.Mesh(botGeo, colorMat(hex))), new THREE.Mesh(deckGeo, deckMat), roll, band, lid);
     g.scale.setScalar(r);
     g.renderOrder = 2;
     return g;
@@ -558,6 +581,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
           c.p.x += nx * push; c.p.y += ny * push; c.p.z += nz * push;
           const vn = (c.v.x - a.v.x) * nx + (c.v.y - a.v.y) * ny + (c.v.z - a.v.z) * nz;
           if (vn < 0) {
+            if (vn < -1.1) knock = Math.max(knock, Math.min(1, -vn / 5)); // a real collision, worth a sound
             const jn = -0.62 * vn;
             a.v.x -= jn * nx; a.v.y -= jn * ny; a.v.z -= jn * nz;
             c.v.x += jn * nx; c.v.y += jn * ny; c.v.z += jn * nz;
@@ -568,6 +592,8 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     }
   }
   const place = (b) => b.mesh.position.copy(b.p);
+  let knock = 0; // hardest capsule-on-capsule hit since the last sound
+  let lastKnock = 0;
 
   // ---------- drawing on demand ----------
   // mode: 'free' (a toy to fiddle with), 'locked' (waiting for a token), 'open' (token in, handle turns)
@@ -591,8 +617,10 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
       step(dt / 2);
       let moved = 0;
       balls.forEach((b, i) => { moved = Math.max(moved, b.p.distanceTo(before[i])); place(b); });
+      if (knock && now - lastKnock > 60) { emit('clack', knock); lastKnock = now; }
+      knock = 0;
       calm = moved < 0.0035 ? calm + 1 : 0;
-      if (calm > 45) { running = false; asleepAt.copy(grav); balls.forEach((b) => b.v.set(0, 0, 0)); } else again = true;
+      if (calm > 45 || now > restBy) { running = false; asleepAt.copy(grav); balls.forEach((b) => b.v.set(0, 0, 0)); } else again = true;
     }
     for (const fn of [...anims]) { if (fn(dt) === false) anims.delete(fn); else again = true; }
     const dy = turnGoal - rig.rotation.y;
@@ -614,8 +642,15 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     if (again) kick();
     else if (pulse && !idle) idle = setTimeout(() => { idle = 0; kick(); }, 70);
   }
-  function kick() { if (!raf) raf = requestAnimationFrame(frame); }
-  function wake() { calm = 0; if (reduced) return kick(); if (!running) { running = true; lastT = performance.now(); } kick(); }
+  let paused = false;
+  let restBy = 0; // capsules are put to rest by this time even if they are still jiggling
+  function kick() { if (!raf && !paused) raf = requestAnimationFrame(frame); }
+  function wake() { calm = 0; restBy = performance.now() + 5000; if (reduced) return kick(); if (!running) { running = true; lastT = performance.now(); } kick(); }
+  // Drawing 3D competes with the keyboard on a phone, so the machine holds still while someone is typing.
+  function setPaused(on) {
+    paused = Boolean(on);
+    if (paused) { if (raf) cancelAnimationFrame(raf); raf = 0; clearTimeout(idle); idle = 0; } else { lastT = performance.now(); kick(); }
+  }
   // A short eased animation. draw(k) gets 0..1; resolves when done.
   function tween(ms, draw) {
     return new Promise((res) => {
@@ -759,8 +794,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
       const keep = grav.clone();
       grav.set(0, -G, 0);
       for (let k = 0; k < 600; k++) step(1 / 120);
+      knock = 0; // settling out of sight makes no sound
       // settle with the colored halves mostly showing, each at its own tilt
-      balls.forEach((b, i) => { b.v.set(0, 0, 0); b.mesh.rotation.set(0.2 + ((i * 37) % 17) / 17 * 0.4, 0.36 + (((i * 29) % 13) / 13 - 0.5) * 0.9, (((i * 53) % 19) / 19 - 0.5) * 0.4); }); // faces toward the viewer
+      balls.forEach((b, i) => { b.v.set(0, 0, 0); b.mesh.rotation.set(-0.38 + ((i * 37) % 17) / 17 * 0.3, 0.36 + (((i * 29) % 13) / 13 - 0.5) * 0.9, (((i * 53) % 19) / 19 - 0.5) * 0.4); }); // faces toward the viewer
       grav.copy(keep);
     }
     balls.forEach(place);
@@ -843,5 +879,5 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   function setLabels(next) { Object.assign(labels, next); card.repaint(); tag.repaint(); sticker.repaint(); plate.repaint(); sideName.repaint(); kick(); }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setLabels({}));
 
-  return { setCount, hop, jostle, spin, autoSpin, drop, clearPrize, setMode, slotPoint, points, insertCoin, setGravity, setLabels, on: (name, fn) => { handlers[name] = fn; }, colors: COLORS, kick };
+  return { setCount, hop, jostle, spin, autoSpin, drop, clearPrize, setMode, setPaused, slotPoint, points, insertCoin, setGravity, setLabels, on: (name, fn) => { handlers[name] = fn; }, colors: COLORS, kick };
 }
