@@ -105,7 +105,7 @@ Rules:
 | Shake during "crack it open" | Tilt on | Rocks and cracks the capsule |
 | Lean while the big capsule floats | Tilt on | The capsule turns with the phone |
 
-**One row under the machine.** The tilt button and, for those who have one, the marker button share a single row and never touch. With a marker in hand the tilt button shrinks to one line and sits beside it, and its "Tilt is on" message appears as a passing note at the bottom of the screen, so nothing under the machine moves. Without a marker the message replaces the button, then folds away smoothly.
+**One row under the machine.** The tilt button and, for those who have one, the marker button share a single row and never touch. With a marker in hand the tilt button shrinks to one line and sits beside it, and its "Tilt is on" message appears as a passing note (at the top of the screen on a phone, where it covers nothing you need to touch; at the bottom on a computer), so nothing under the machine moves. Without a marker the message replaces the button, then folds away smoothly.
 
 **Turning tilt on.** iPhones (and recent Android browsers) only share movement after a tap and a system
 question. A button under the machine shows a small phone with a ball rolling in it, "Turn on tilt", and one line
