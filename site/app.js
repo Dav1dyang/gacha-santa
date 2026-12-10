@@ -215,7 +215,7 @@ function render(force) {
   const isHost = Boolean(showList && d.me && d.me.host);
   $('#host').hidden = !isHost;
   if (isHost) {
-    region('host-invite', lang + S.p, renderHostInvite, force);
+    region('host-invite', lang + S.p + party.status, renderHostInvite, force);
     region('host-draw', JSON.stringify([lang, party.status, d.players.length, d.players.filter((p) => p.opened).length, S.emailed, party.title]), renderHostDraw, force);
     region('host-details', JSON.stringify([lang, party.title, party.budget, party.date, d.me.owner]), renderHostDetails, force);
     region('host-people', JSON.stringify([lang, d.players, party.status, S.rescue]), renderHostPeople, force);
@@ -392,7 +392,9 @@ function renderHostInvite(el) {
       toggle.setAttribute('aria-expanded', 'true');
     } catch { toast(t('err.offline')); }
   };
-  fill(el, h('label', {}, t('desk.invite')), linkRow(inviteLink(), t('desk.invite')), h('div', {}, toggle), box);
+  // Once names are drawn nobody new can join, so the QR code (an invitation to join) goes away; the link stays.
+  const open = S.data.party.status === 'open';
+  fill(el, h('label', {}, t('desk.invite')), linkRow(inviteLink(), t('desk.invite')), open ? h('div', {}, toggle) : null, open ? box : null);
 }
 
 function renderHostDraw(el) {

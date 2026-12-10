@@ -70,6 +70,8 @@ Two facts from the code that the brief did not mention and that change some verd
 | adding yourself | join, drop your name in | 加入, 把名字丟進來 (報名 is fine in zh) | en: sign up / signed up / sign-ups in join.already, closed.body, wait.*, err.who, desk.draw.ask2, desk.undo.ask, desk.announce.text |
 | capsule, machine | capsule, capsule machine | 扭蛋, 扭蛋機 | none |
 | crank | crank (verb: turn) | 旋鈕 (verb: 轉) | en: "handle" in play.spin.body*; "spin" in ready.body and play.spin.title*. zh: 把手 in play.spin.body* |
+| token | token (verb: drop in) | 代幣 (verb: 投入, 投進) | added with the token step; see the second pass |
+| coin slot | coin slot | 投幣口 | none |
 | draw | draw the names | 抽籤 | zh: desk.undo 重新抽籤 |
 | result | match | 抽籤結果 | none |
 | personal link | personal link | 專屬連結 | none |
@@ -100,3 +102,34 @@ On 交換禮物抽籤 and 小天使與小主人: they are different games. Do no
 - The machine labels (SECRET SANTA / FREE / "1 turn\neach", 交換禮物 / 免費 / "一人\n一次"), "Warming up the machine…" / 扭蛋機暖機中…, and "One name each. No peeking." are short, on theme and clear. Keep them.
 - desk.relink.help is honest and exact in both languages. Use it as the model for the FAQ fixes above. The zh file's core terms (主揪, 主揪專區, 專屬連結, 願望小提示, NT$500, 12/20 聚餐, 貼到群組) read as natural Taiwanese. Full-width punctuation is consistent: a script found no half-width punctuation in the Chinese text.
 - The confirm pairs (Yes, draw / Not yet; 確定抽籤 / 再等等) and most error messages already say what went wrong and what to do next.
+
+## Second pass: token and QR strings
+
+Scope: the nine new keys only, in both files. Checked against `site/app.js` (renderHostInvite, the ready view, toast) and `site/play.js` (makeToken, setWaiting). Two code facts that change verdicts:
+- A dragged token counts as dropped when it is released anywhere over the machine frame (`overMachine` tests the whole frame), not only over the slot.
+- The invite link and its QR toggle stay on the organizer desk after the draw (the `host-invite` region does not depend on `party.status`). After the draw, a new phone that scans the code lands on the closed page, so it cannot join.
+
+| key | language | current | verdict or suggested text | why |
+|---|---|---|---|---|
+| ready.body | en | Names are drawn. Make sure nobody is peeking, then drop your token in the coin slot. | Keep | Plain, says what to do and where. Replaces the first-pass ready.body row, which was written for the old button. |
+| ready.body | zh-TW | 籤抽好了。先確認旁邊沒人偷看，再把你的代幣投進投幣口。 | Keep | Natural Taiwanese, full-width punctuation, same terms as the rest. |
+| ready.go | en | Drop my token in | Keep | Screen readers get the action. First person matches "I'm in" and "Turn it for me". |
+| ready.go | zh-TW | 投入我的代幣 | 投入代幣 | 我的 carries over the English "my". Chinese button names normally drop it. Low priority. |
+| ready.token.help | en | Tap your token, or drag it to the slot. | Tap your token, or drag it onto the machine. | The code accepts a drop anywhere on the machine. "The slot" is a small target and suggests you must aim at it. |
+| ready.token.help | zh-TW | 點一下代幣，或把它拖到投幣口。 | 點一下代幣，或把它拖到扭蛋機上。 | Same reason as the English. |
+| play.locked | en | Locked. Drop your token in first. | Keep | Six words, readable in 2.6 seconds. It appears right after they touch the crank, so "Locked" needs no subject. |
+| play.locked | zh-TW | 鎖住了，先投代幣才能轉。 | Keep | Short, natural, says why and what to do. |
+| how.3.d | en | When everyone is in, the organizer draws. Each person drops in a token, turns the crank, and a capsule pops open with one name. | Keep | Matches "crank" and the new token step. "Everyone is in" matches join.count. |
+| how.3.d | zh-TW | 人到齊後，主揪按下抽籤。每個人投入代幣、轉動旋鈕，扭蛋打開，裡面就是一個名字。 | 人到齊後，主揪按下抽籤。每個人投入代幣、轉動旋鈕，打開扭蛋就知道要送禮物給誰。 | 「扭蛋打開，裡面就是一個名字」 switches subject mid-sentence and 一個名字 is a literal "one name". The rewrite says what the name means, like hero.sub. |
+| desk.qr | en | Show a QR code to scan | Keep | Link-style button, says what it does. |
+| desk.qr | zh-TW | 顯示 QR Code 讓朋友掃描 | Keep | QR Code is the usual Taiwanese spelling. Spacing matches "App" and "Gacha Santa" elsewhere. |
+| desk.qr.hide | en | Hide the QR code | Keep | Clear opposite of desk.qr. |
+| desk.qr.hide | zh-TW | 收起 QR Code | Keep | 收起 is the natural word for collapsing a panel. |
+| desk.qr.label | en | QR code for the invite link | Keep | Good accessible name: says what the code contains. |
+| desk.qr.label | zh-TW | 邀請連結的 QR Code | Keep | Same. |
+| desk.qr.help | en | Friends in the room can scan this with their phone camera. | Keep | True before and after the draw. |
+| desk.qr.help | zh-TW | 在場的朋友用手機相機掃一下就能加入。 | 在場的朋友用手機相機掃一下，就能打開邀請連結。 | 就能加入 is untrue after the draw, because the QR is still offered and new people cannot join (closed.body). Better fix in code: hide the QR toggle once names are drawn. Then keep this zh string and add "to join" to the English. |
+
+Terms to add to the table above: token = 代幣, coin slot = 投幣口, the action = "drop in" / 投入 or 投進. A search of both files found these used the same way in all four places each. No "handle" or 把手 is left in either file; the crank is "crank" / 旋鈕 everywhere.
+
+On 代幣 and 投幣口: both are what a Taiwanese reader expects. 投幣口 is the standard label on vending and arcade machines (high confidence). 代幣 is the everyday word for a round physical token, from arcade tokens and Taipei Metro's blue single-journey 代幣, which Taiwanese media covered widely when it was retired in 2026 (high confidence). One nuance: real Taiwanese capsule machines take NT$10 coins (硬幣), but this is a personal coin with an initial, so 代幣 is the right word.

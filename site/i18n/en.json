@@ -96,7 +96,7 @@
   "ready.title": "Your capsule is ready",
   "ready.body": "Names are drawn. Make sure nobody is peeking, then drop your token in the coin slot.",
   "ready.go": "Drop my token in",
-  "ready.token.help": "Tap your token, or drag it to the slot.",
+  "ready.token.help": "Tap your token, or drag it onto the machine.",
   "reveal.label": "You're gifting to",
   "reveal.hint": "Their hint: {wish}",
   "reveal.nohint": "No hint from them. Time to get creative.",
