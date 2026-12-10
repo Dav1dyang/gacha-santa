@@ -63,8 +63,9 @@ a{color:inherit}
 .tools{display:flex; align-items:center; gap:.15rem}
 .tools a{font-weight:800; font-size:.9rem; text-decoration:none; color:var(--soft); padding:.35rem .6rem; border-radius:99px; position:relative}
 /* Small controls keep their look but answer a thumb: an unseen pad brings each up to about 44px tall. */
-.tools a::after,.link::after,.btn.small::after{content:''; position:absolute; inset:-.4rem 0}
+.tools a::after,.link::after,.btn.small::after{content:''; position:absolute; inset:-.35rem 0}
 .link::after{inset:-.5rem -.25rem}
+.btn.small::after{inset:-.25rem 0} /* small buttons can sit on wrapped lines half a rem apart: their pads meet, never overlap */
 .tools a[aria-current='true']{background:var(--paper); color:var(--ink); box-shadow:0 0 0 1.5px var(--line)}
 .sound{display:grid; place-items:center; width:2.75rem; height:2.75rem; margin-left:.3rem; border:0; border-radius:50%; background:none; color:var(--soft); cursor:pointer}
 .sound .mute{display:none}
@@ -129,6 +130,7 @@ a{color:inherit}
 .parties li span{display:grid; gap:.1rem; min-width:0}
 .parties li b{font:600 1.05rem/1.25 var(--display); overflow-wrap:anywhere}
 .parties li small{font-size:.88rem; font-weight:700; color:var(--soft)}
+.parties li .note{min-width:0; overflow-wrap:anywhere}
 .parties li.ready{background:var(--desk); border-color:var(--desk-line)}
 .parties li.ready small{font-weight:800; color:var(--ink)}
 .parties li.ready i::after{content:''; position:absolute; inset:-5px; border-radius:50%; border:2.5px solid var(--butter); opacity:0; animation:beckon 1.7s ease-out infinite; pointer-events:none}

@@ -67,7 +67,25 @@ GS.isHome = () => !S.p;
 // open here, and how far along it was. (The name "list" is short on purpose. Six letters or more could be read
 // as an old party address.)
 const OPENED = Date.now();
-const notes = () => { const v = store.get('gs:list'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+const STAGES = ['open', 'ready', 'done'];
+// Storage can hold anything (an old version's leftovers, a hand edit), so each note is read through a sieve:
+// a text title, a real time and a stage this page knows. Anything else is dropped.
+function notes() {
+  const v = store.get('gs:list');
+  const out = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [id, n] of Object.entries(v)) {
+    if (!n || typeof n !== 'object') continue;
+    const clean = {};
+    if (typeof n.title === 'string') clean.title = n.title.slice(0, 120);
+    if (Number.isFinite(n.at)) clean.at = n.at;
+    if (STAGES.includes(n.s)) clean.s = n.s;
+    out[id] = clean;
+  }
+  return out;
+}
+// Two keys are the same key when both halves match.
+const sameKey = (a, b) => Boolean(a && b && a.pid === b.pid && a.token === b.token);
 function jot(id, patch) {
   if (!store.get('gs:' + id)) return; // no key, no entry
   const all = notes();
@@ -222,7 +240,7 @@ function apply(data, force) {
   S.data = data;
   S.missing = false;
   if (data.authFailed) { S.creds = null; forget(S.p); }
-  else if (data.me) jot(S.p, { title: data.party.title, at: OPENED, s: stage(data) });
+  else if (data.me) jot(S.p, { title: data.party.title, at: Math.max(OPENED, (notes()[S.p] || {}).at || 0), s: stage(data) });
   render(force);
 }
 function render(force) {
@@ -280,12 +298,32 @@ function renderParties() {
   if (!rows.length) { el.dataset.sig = ''; return; }
   // Three rows, then "Show all". The row being asked about is always on show.
   const shown = P.all ? rows : rows.slice(0, 3);
-  if (P.ask && !shown.some((p) => p.id === P.ask)) P.ask = null;
-  region('parties', JSON.stringify([GS.lang, P.all, P.ask, rows.length, shown.map((p) => [p.id, p.title, p.s, P.host[p.id]])]), () => fill(el,
-    h('h2', {}, t('parties.title')),
-    h('ul', {}, shown.map(partyRow)),
-    rows.length > 3 ? h('button', { class: 'link', type: 'button', 'aria-expanded': String(P.all), onclick: () => { P.all = !P.all; renderParties(); } },
-      P.all ? t('parties.less') : t('parties.more', { n: rows.length })) : null));
+  const asked = P.ask && rows.find((p) => p.id === P.ask);
+  if (!asked) P.ask = null;
+  else if (!shown.includes(asked)) shown.push(asked); // news from the server may reorder the list, but never hides a question half answered
+  region('parties', JSON.stringify([GS.lang, P.all, P.ask, rows.length, shown.map((p) => [p.id, p.title, p.s, P.host[p.id]])]), () => {
+    // Drawing the list again replaces every row, so whatever had keyboard focus is found again afterwards.
+    const at = document.activeElement;
+    const row = at && el.contains(at) ? at.closest('li') : null;
+    const kind = at && el.contains(at) ? (at.tagName === 'A' ? 'a' : '.' + at.classList[0]) : null;
+    fill(el,
+      h('h2', {}, t('parties.title')),
+      h('ul', {}, shown.map(partyRow)),
+      rows.length > 3 ? h('button', { class: 'link', type: 'button', 'aria-expanded': String(P.all), onclick: () => { P.all = !P.all; renderParties(); } },
+        P.all ? t('parties.less') : t('parties.more', { n: rows.length })) : null);
+    if (!kind) return;
+    const home = row ? el.querySelector(`li[data-id="${row.dataset.id}"]`) : el;
+    const next = home && (row ? home.querySelector(kind) || home.querySelector('a') : el.querySelector(':scope > ' + kind));
+    if (next) next.focus();
+  });
+}
+// After the last party is forgotten there is no row left to stand on, so focus moves to the card below.
+function focusAfterForget() {
+  const first = $('#parties a');
+  if (first) return first.focus();
+  const main = $('#main');
+  main.tabIndex = -1;
+  main.focus({ preventScroll: true });
 }
 function partyRow(p) {
   const title = p.title || p.id;
@@ -303,10 +341,10 @@ function partyRow(p) {
     h('a', { href: partyPath(p.id) }, dot, h('span', {}, h('b', {}, title), p.s ? h('small', {}, t('parties.' + p.s)) : null)),
     asking ? null : h('button', { class: 'forget', type: 'button', title: t('parties.forget'), 'aria-label': t('parties.forget.label', { title }), onclick: () => ask(true) }, '×'),
     asking ? h('div', { class: 'row flow-wrap' },
-      h('span', { class: 'note' }, t(P.host[p.id] ? 'parties.forget.ask.host' : 'parties.forget.ask', { title })),
+      h('span', { class: 'note', id: 'ask-' + p.id }, t(P.host[p.id] ? 'parties.forget.ask.host' : 'parties.forget.ask', { title })),
       h('button', {
-        class: 'btn small go', type: 'button',
-        onclick: () => { forget(p.id); buzz('gone'); P.ask = null; renderParties(); const first = $('#parties a'); if (first) first.focus(); },
+        class: 'btn small go', type: 'button', 'aria-describedby': 'ask-' + p.id,
+        onclick: () => { forget(p.id); buzz('gone'); P.ask = null; renderParties(); focusAfterForget(); },
       }, t('parties.forget.yes')),
       h('button', { class: 'link', type: 'button', onclick: () => ask(false) }, t('cancel'))) : null);
 }
@@ -319,7 +357,7 @@ async function checkParties() {
     for (let p = queue.shift(); p; p = queue.shift()) {
       try {
         const d = await api('state', { p: p.id, pid: p.creds.pid, token: p.creds.token });
-        if (!d.me) { forget(p.id); continue; } // this key no longer opens the party
+        if (!d.me) { if (sameKey(store.get('gs:' + p.id), p.creds)) forget(p.id); continue; } // this very key no longer opens the party
         jot(p.id, { title: d.party.title, s: stage(d) });
         P.host[p.id] = d.me.host;
       } catch (e) {
@@ -616,8 +654,13 @@ if (S.p) keepPrivate();
 async function refresh() {
   if (!S.p || S.missing) return;
   try {
+    const used = S.creds;
     const out = await api('state');
     S.offline = false;
+    // The server turned this key down. If another tab has saved a newer key meanwhile (a fresh personal link),
+    // that one is kept and tried; only the very key that was refused is ever thrown away.
+    const kept = store.get('gs:' + S.p);
+    if (out.authFailed && kept && !sameKey(kept, used)) { S.creds = kept; return refresh(); }
     apply(out);
   } catch (e) {
     // Only the server saying "no such party" drops the key. A bad connection never does.
@@ -630,7 +673,21 @@ render();
 refresh();
 if (!S.p) checkParties();
 // Coming back to the home page with the Back button shows it as it was left, so look again.
-addEventListener('pageshow', (e) => { if (e.persisted && !S.p) { renderParties(); checkParties(); } });
+addEventListener('pageshow', (e) => {
+  if (!e.persisted) return;
+  if (!S.p) { renderParties(); checkParties(); }
+  else if (!S.missing && !sameKey(store.get('gs:' + S.p), S.creds) && (S.creds || store.get('gs:' + S.p))) location.reload(); // the key changed while this page was put away
+});
+// "Forget in this browser" means every tab. A party page whose key was removed in another tab starts over without
+// it, so nothing private stays on screen; a newer key saved elsewhere is picked up; a home page redraws its list.
+addEventListener('storage', (e) => {
+  if (!e.key || !e.key.startsWith('gs:')) return;
+  if (!S.p) return renderParties();
+  if (e.key !== 'gs:' + S.p || S.missing) return;
+  const now = store.get(e.key);
+  if (!now && S.creds) location.reload();
+  else if (now && !sameKey(now, S.creds)) { S.creds = now; refresh(); }
+});
 // Poll briskly while someone is around, then back off so an idle tab costs almost nothing.
 let tick = 0;
 let lastActive = Date.now();

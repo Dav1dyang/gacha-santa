@@ -302,7 +302,11 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await dee.reload({ waitUntil: 'networkidle' });
   await dee.waitForTimeout(600);
   check('a refused or failed check never forgets a party', (await keys()) === 3 && (await dee.locator('#parties li').count()) === 3);
-  check('phone: trouble in the background is not felt', (await felt(dee)).length === 0);
+  // A page nobody has touched cannot buzz at all, so touch it first, then let the same check fail once more.
+  await dee.click('h1');
+  await dee.evaluate(() => { window.__buzz.length = 0; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
+  await dee.waitForTimeout(600);
+  check('phone: trouble in the background is not felt', (await felt(dee)).length === 0 && (await keys()) === 3, (await felt(dee)).join(' '));
   // but a refusal of something the person just asked for is
   await dee.fill('#main input >> nth=0', 'No luck');
   await dee.fill('#main input >> nth=1', 'Dee');
@@ -326,6 +330,16 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await dee.request.post(base + '/api/santa', { data: { action: 'join', p: here, name: 'Eve', wish: '', email: '' } });
   await dee.waitForFunction(() => document.querySelectorAll('#roster .tag').length === 2, null, { timeout: 20000 });
   check('phone: a friend joining is not felt on this phone', oneTap === '8' && (await felt(dee)).join(' ') === oneTap, `${oneTap} | ${(await felt(dee)).join(' ')}`);
+  // "Forget in this browser" means every tab: a party page left open elsewhere lets go of its key too
+  const deeHome = await dee.context().newPage();
+  await deeHome.goto(base + '/', { waitUntil: 'networkidle' });
+  await deeHome.waitForSelector(`#parties li[data-id="${here}"] .forget`);
+  await deeHome.click(`#parties li[data-id="${here}"] .forget`);
+  await deeHome.click('#parties .asking .btn');
+  await deeHome.close();
+  await dee.bringToFront();
+  await dee.waitForFunction(() => document.querySelector('#roster .tag') && !document.querySelector('#roster .tag.me'), null, { timeout: 20000 });
+  check('forgetting a party in one tab closes it in the others', await dee.evaluate((id) => !localStorage.getItem('gs:' + id), here));
 
   // ---------- deleting ----------
   await ana.click('#host details >> nth=0 >> summary');

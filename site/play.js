@@ -41,12 +41,15 @@ const FEEL = {
 // a button tick never cuts the reveal short. Only ever called from something the person just did.
 let buzzEnds = 0;
 let buzzSize = 0;
+let touched = false;
+['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, (e) => { if (e.isTrusted) touched = true; }, { capture: true, passive: true }));
 function buzz(name) {
   const pattern = FEEL[name];
   if (!pattern || !navigator.vibrate) return;
-  // Browsers refuse to buzz before the first tap, and say so in the console. Do not ask.
+  // Browsers refuse to buzz before the first tap, and say so in the console. Do not ask. A browser that cannot
+  // say whether it has been touched is taken at its first real press instead.
   const seen = navigator.userActivation;
-  if (seen && !seen.hasBeenActive) return;
+  if (seen ? !seen.hasBeenActive : !touched) return;
   const size = Array.isArray(pattern) ? pattern.reduce((a, b) => a + b, 0) : pattern;
   const now = performance.now();
   if (now < buzzEnds && size <= buzzSize) return;
@@ -98,7 +101,7 @@ showSound();
 // Everything on the page that looks pressable answers the finger: a soft press to hear, a small one to feel.
 document.addEventListener('click', (e) => {
   if (!e.target.closest) return;
-  if (e.target.closest('button, summary, a.btn, .tools a, .parties li > a')) buzz('tap');
+  if (e.target.closest('button, summary, a.btn, a.link, .tools a, .parties li > a')) buzz('tap');
   if (e.target.closest('.btn')) sfx.press();
 }, true);
 
