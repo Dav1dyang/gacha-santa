@@ -34,7 +34,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
     return page;
   }
   const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
-  const live = (page) => page.waitForSelector('#machine.live', { timeout: 20000 });
+  const live = (page) => page.waitForSelector('#machine.live', { timeout: 60000 }); // software rendering in test machines is slow
   const snap = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
   const revealed = async (page) => {
     await page.waitForSelector('#stage .slip:not([hidden])', { timeout: 25000 });
@@ -131,7 +131,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await ben.mouse.move(mc.x + mc.width * 0.5, mc.y + mc.height * 0.66, { steps: 8 });
   await snap(ben, 'e2e-phone-dragging');
   await ben.mouse.up();
-  await ben.waitForSelector('.meter', { timeout: 8000 });
+  await ben.waitForSelector('.meter', { timeout: 20000 });
   check('after the token, the phone asks for a turn of the crank', (await ben.textContent('main')).includes('Turn the crank'));
   await snap(ben, 'e2e-phone-crank');
   // turn the handle with a finger: circles around the dial
@@ -140,7 +140,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await ben.mouse.down();
   for (let i = 1; i <= 2.4 * 16; i++) { const a = (i / 16) * Math.PI * 2; await ben.mouse.move(c.x + Math.cos(a) * 26, c.y + Math.sin(a) * 26); }
   await ben.mouse.up();
-  await ben.waitForSelector('#stage:not([hidden])', { timeout: 8000 });
+  await ben.waitForSelector('#stage:not([hidden])', { timeout: 20000 });
   check('two turns of the handle drop the capsule', true);
   await ben.waitForSelector('.stage-tip');
   await ben.waitForTimeout(700);

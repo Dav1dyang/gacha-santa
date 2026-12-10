@@ -383,6 +383,7 @@ export function createToy(canvas, { reduced = false, labels = {} } = {}) {
   let rattle = 0; // radians of play in a locked handle
   const anims = new Set(); // functions (dt) => keepGoing
   let raf = 0;
+  let idle = 0;
   const setDial = () => { dial.rotation.z = (-dialAngle * Math.PI) / 180 - rattle; };
   function frame(now) {
     raf = 0;
@@ -402,17 +403,20 @@ export function createToy(canvas, { reduced = false, labels = {} } = {}) {
     const dy = turnGoal - rig.rotation.y;
     const dx = tiltGoal - rig.rotation.x;
     if (Math.abs(dy) > 0.0008 || Math.abs(dx) > 0.0008) { rig.rotation.y += dy * Math.min(1, dt * 7); rig.rotation.x += dx * Math.min(1, dt * 7); again = true; }
+    // The waiting lamp and the ready ring pulse slowly; that alone is drawn at a gentle rate to spare the battery.
+    let pulse = false;
     if (mode === 'locked' && !reduced) {
       const beat = 0.5 + 0.5 * Math.sin(now / 240);
       slotGlow.material.opacity = 0.35 + 0.6 * beat;
       ledMat.emissiveIntensity = 0.7 + 0.9 * beat;
-      again = true;
+      pulse = true;
     } else if (mode === 'open' && !reduced) {
       glow.material.opacity = 0.55 + 0.4 * Math.sin(now / 210);
-      again = true;
+      pulse = true;
     }
     renderer.render(scene, camera);
     if (again) kick();
+    else if (pulse && !idle) idle = setTimeout(() => { idle = 0; kick(); }, 70);
   }
   function kick() { if (!raf) raf = requestAnimationFrame(frame); }
   function wake() { calm = 0; if (reduced) return kick(); if (!running) { running = true; lastT = performance.now(); } kick(); }

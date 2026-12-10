@@ -45,5 +45,15 @@ for (let i = 0; i < 12 && !blocked; i++) {
 }
 check('party creation is rate limited per network', Boolean(blocked) && blocked.data.error.code === 'slow_down');
 
+// Guessing addresses gets slowed down too.
+let guessBlocked = false;
+for (let i = 0; i < 40 && !guessBlocked; i++) {
+  const r = await call('POST', { ip: '198.51.100.99', body: { action: 'state', p: `jolly-otter-mochi-${String(i).padStart(2, '0')}` } });
+  guessBlocked = r.status === 429;
+}
+check('guessing party addresses is rate limited per network', guessBlocked);
+const fine = await call('POST', { ip: '203.0.113.50', body: { action: 'state', p: 'jolly-otter-mochi-00' } });
+check('other networks are not affected', fine.status === 404);
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

@@ -69,6 +69,17 @@ function slowDown(ctx, bucket, max, minutes) {
   if (hits.size > 5000) hits.clear();
   hits.set(key, recent);
 }
+// A network that asks for address after address that does not exist is guessing. After 30 misses in ten
+// minutes it has to wait. (Pages stop asking once they learn their party is gone, so real visitors never get here.)
+const MISSES = 30;
+function recentMisses(ip) {
+  return (hits.get(`miss:${ip}`) || []).filter((at) => Date.now() - at < 10 * 60e3);
+}
+function noteMiss(ip) {
+  if (!ip) return;
+  if (hits.size > 5000) hits.clear();
+  hits.set(`miss:${ip}`, [...recentMisses(ip), Date.now()]);
+}
 
 function findMe(game, pid, token) {
   if (typeof pid !== 'string' || typeof token !== 'string' || !token) return null;
@@ -529,7 +540,13 @@ export default async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).json({ error: { code: 'method', message: 'Use POST.' } });
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     const ip = String(req.headers['x-real-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0]).trim();
-    return res.status(200).json(await act(body, { origin, ip }));
+    if (ip && recentMisses(ip).length >= MISSES) fail(429, 'slow_down', 'Too many tries from this network. Wait a few minutes.');
+    try {
+      return res.status(200).json(await act(body, { origin, ip }));
+    } catch (e) {
+      if (e instanceof Fail && e.code === 'no_party') noteMiss(ip);
+      throw e;
+    }
   } catch (e) {
     if (e instanceof Fail) return res.status(e.status).json({ error: { code: e.code, message: e.message } });
     console.error(e);

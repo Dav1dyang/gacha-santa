@@ -26,14 +26,14 @@ Organizer extras, all on the organizer desk: budget and exchange day, co-organiz
 
 | What | How it is protected |
 |---|---|
-| The party address (`adjective-noun-noun-NN`) | About 46 million combinations. It only lets someone see the list of names and join **before** the draw. It never reveals a match. |
+| The party address (`adjective-noun-noun-NN`) | About 45 million combinations. It only lets someone see the list of names and join **before** the draw. It never reveals a match. |
 | Who you are | A long random key made when you join, kept in your browser and in your personal link (`...#k=...`). The server stores only its SHA-256 hash. The key sits after the `#`, so browsers do not send it in requests or referrers. |
 | Who drew whom | Sent only to the person it belongs to, after their key checks out. Organizers see who has opened their capsule, not what was inside. |
 | The one exception | An organizer can make a new personal link for someone who is locked out. Whoever opens that link sees that person's match, and the old link stops working. The page says so at the moment it happens. |
 | Stored data | Party name, optional budget and date, names, optional gift hints. No tracking, no ads, no analytics. |
 | Retention | Every change renews a 60 day expiry, so a party deletes itself 60 days after its last change. The creator can delete it at any time. |
 | Search engines | Party pages send `noindex` and are not in the sitemap. |
-| Abuse | Creating and joining are rate limited per network (best effort, in memory). A strict Content-Security-Policy allows only this site's own scripts. Everything people type is written to the page as text, never as markup. |
+| Abuse | Creating, joining and guessing addresses are rate limited per network (best effort, in memory). A strict Content-Security-Policy allows only this site's own scripts. Everything people type is written to the page as text, never as markup. |
 
 The draw is one random cycle (shuffle everyone, each person gives to the next), so nobody draws themselves and no two people draw each other.
 
