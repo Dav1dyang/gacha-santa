@@ -203,14 +203,18 @@ details>div{display:grid; gap:.8rem; padding-top:.8rem}
   box-shadow:0 0 0 1.5px rgba(41,32,77,.08); transition:transform .5s cubic-bezier(.3,1.5,.5,1),opacity .3s .25s}
 .cap-big .paper::before{content:''; position:absolute; left:-6%; right:-6%; top:36%; height:13%; border-radius:.3rem; background:var(--cherry-hi)}
 .cap-big .paper::after{content:''; position:absolute; left:50%; top:calc(36% - .28rem); width:1.1rem; height:1.1rem; margin-left:-.55rem; border-radius:50%; background:var(--butter); box-shadow:0 0 0 .18rem var(--cherry-hi)}
+/* When the 3D capsule is out, the flat one stays in place unseen, as the thing fingers tap. */
+.cap-big.ghost{opacity:0; animation:none}
+/* The clear layer the 3D capsule is drawn on: over the whole window, never in the way of a tap. */
+.loose{position:fixed; inset:0; width:100%; height:100%; z-index:55; pointer-events:none}
 .cap-big.open{animation:none}
 .cap-big.open .t{transform:translateY(-9rem) rotate(-20deg); opacity:0}
 .cap-big.open .b{transform:translateY(8rem) rotate(12deg); opacity:0}
 .cap-big.open .paper{transform:translateY(-2.6rem) rotate(0deg) scale(1.3); opacity:0}
 .slip{width:min(100%,22rem); background:var(--paper); border:2px dashed var(--line); border-radius:1.3rem; padding:2.3rem 1.25rem 1.25rem; position:relative; overflow:hidden; text-align:center; display:grid; gap:.7rem; justify-items:center;
+  box-shadow:0 24px 50px -20px rgba(64,44,120,.5); animation:pop .5s cubic-bezier(.3,1.5,.5,1) both}
 /* the unrolled slip: the same candy stripes as the paper in the capsule */
 .slip::before{content:''; position:absolute; left:0; top:0; width:100%; height:1rem; background:repeating-linear-gradient(135deg,#FFC9D6 0 .5rem,#FFF8EE .5rem 1.1rem)}
-  box-shadow:0 24px 50px -20px rgba(64,44,120,.5); animation:pop .5s cubic-bezier(.3,1.5,.5,1) both}
 .slip p{color:var(--soft)}
 .slip-name{font-weight:700; font-size:clamp(2.4rem,13vw,4rem); line-height:1.05; color:var(--cherry-text)!important; overflow-wrap:anywhere; text-wrap:balance}
 .skip{align-self:end; margin-bottom:max(1rem,env(safe-area-inset-bottom,0px))}
@@ -248,6 +252,44 @@ details>div{display:grid; gap:.8rem; padding-top:.8rem}
 }
 .foot{text-align:center; font-size:.86rem; color:var(--soft); display:grid; gap:.3rem; padding:1.5rem 16px calc(2rem + env(safe-area-inset-bottom,0px))}
 .toast{position:fixed; left:50%; bottom:max(1.2rem,env(safe-area-inset-bottom,0px)); transform:translateX(-50%); z-index:60; background:var(--ink); color:var(--snow); font-weight:800; font-size:.9rem; padding:.55rem 1rem; border-radius:99px; animation:fade .2s both}
+/* ---------- the tilt button: a little phone with a ball rolling inside shows what it is for ---------- */
+.tilt{display:flex; align-items:center; gap:.7rem; max-width:min(100%,21rem); padding:.5rem 1.1rem .5rem .8rem; border-radius:99px; border:1.5px solid var(--line); background:var(--paper); color:var(--ink);
+  box-shadow:0 3px 0 var(--line); font:inherit; text-align:left; cursor:pointer; transition:transform .08s,box-shadow .08s}
+.tilt:active{transform:translateY(2px); box-shadow:0 1px 0 var(--line)}
+.tilt i{flex:none; width:1.25rem; height:2rem; border:2.5px solid currentColor; border-radius:.4rem; position:relative; animation:rock 2.6s ease-in-out infinite}
+.tilt i::after{content:''; position:absolute; bottom:2px; left:50%; width:.5rem; height:.5rem; margin-left:-.25rem; border-radius:50%; background:var(--cherry-hi); animation:roll 2.6s ease-in-out infinite}
+.tilt span{display:grid; line-height:1.25}
+.tilt b{font:600 1rem var(--display)}
+.tilt small{font-size:.8rem; font-weight:700; color:var(--soft)}
+.tilt.said{cursor:default; padding:.5rem 1.1rem; box-shadow:none; border-style:dashed; font-weight:700; font-size:.9rem; text-align:center; opacity:1; animation:fade .25s both}
+@keyframes rock{0%,100%{transform:rotate(-16deg)} 50%{transform:rotate(16deg)}}
+@keyframes roll{0%,100%{transform:translateX(-.24rem)} 50%{transform:translateX(.24rem)}}
+
+/* ---------- the hidden part: a stray token, a marker, and the note board on the machine's back ---------- */
+/* The stray token is mint with a star, so nobody takes it for their own gold one. It is moved by script, in page coordinates. */
+.stray{position:absolute; left:0; top:0; z-index:40; width:34px; height:34px; padding:0; border:0; border-radius:50%; cursor:grab; touch-action:none; will-change:transform; -webkit-tap-highlight-color:transparent;
+  background:radial-gradient(circle at 32% 26%,#F1FFF8 0 10%,transparent 32%),radial-gradient(circle,#80DAAC 0 57%,#4FB884 58% 66%,#9BE6C0 67% 100%);
+  box-shadow:0 0 0 2px #3E9E70,0 0 12px rgba(64,44,120,.4)}
+.stray::after{content:''; position:absolute; inset:8px; background:#176E4A; clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)}
+.stray.held{cursor:grabbing; box-shadow:0 0 0 2px #3E9E70,0 0 0 6px rgba(128,218,172,.45),0 0 18px rgba(64,44,120,.5)}
+.pen-art{display:block; flex:none; width:1.5rem; height:5rem; margin:.3rem 0 .5rem; transform:rotate(38deg); border-radius:.45rem .45rem 0 0;
+  background:linear-gradient(90deg,transparent 62%,rgba(64,44,120,.14) 62%),linear-gradient(#EF6567 0 30%,#FFF1DE 30% 84%,#3B1F47 84%);
+  clip-path:polygon(0 0,100% 0,100% 84%,70% 100%,30% 100%,0 84%)}
+.pen-art.small{width:.6rem; height:1.6rem; margin:0 .1rem; border-radius:.2rem .2rem 0 0}
+.pen-bar{display:flex; flex-wrap:wrap; gap:.5rem; justify-content:center}
+.pen-chip{display:inline-flex; align-items:center; gap:.45rem; padding:.35rem .95rem .35rem .65rem; border-radius:99px; border:1.5px solid var(--line); background:var(--paper); color:var(--ink);
+  font:700 .9rem var(--body); box-shadow:0 3px 0 var(--line); cursor:pointer}
+.pen-chip:active{transform:translateY(2px); box-shadow:0 1px 0 var(--line)}
+.pen-bar.tools{display:grid; gap:.6rem; justify-items:center; width:min(100%,20rem); padding:.75rem .9rem; border-radius:1.2rem; background:var(--paper); border:1.5px solid var(--line); box-shadow:var(--shadow)}
+.pen-row{display:flex; align-items:center; gap:.55rem; flex-wrap:wrap; justify-content:center; width:100%}
+.pen-dot{flex:none; width:2.4rem; height:2.4rem; padding:0; border-radius:50%; border:4px solid #FFF8EE; background:var(--c); box-shadow:0 0 0 1.5px var(--line); cursor:pointer}
+.pen-dot[aria-pressed='true']{box-shadow:0 0 0 3px var(--focus)}
+.pen-ink{flex:1 1 3rem; min-width:3rem; height:.7rem; border-radius:99px; background:#FFF8EE; border:1.5px solid var(--line); overflow:hidden}
+.pen-ink i{display:block; height:100%; border-radius:99px; transition:width .2s}
+.pen-note{font-size:.8rem; font-weight:700; color:var(--soft); text-align:center}
+.slip.egg{padding-top:1.6rem}
+.slip.egg::before{background:repeating-linear-gradient(135deg,#80DAAC 0 .5rem,#FFF8EE .5rem 1.1rem)}
+
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important}
 }

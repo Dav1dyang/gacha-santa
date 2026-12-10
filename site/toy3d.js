@@ -38,29 +38,163 @@ const DIAL = { x: 0.2, y: 1.12 };
 const SLOT = { x: -0.2, y: 1.88 };
 const CHUTE = { x: -0.38, y: 0.58 };
 
-export function createToy(canvas, { reduced = false, labels = {}, bare = false } = {}) {
+// ---------- materials ----------
+// The look is soft clay: matte and rounded, with a faint grain you can almost feel, a velvet sheen at the
+// edges, and warm light. The grain is a small mottled picture used as a bump map.
+let grainTex = null;
+function grain() {
+  if (grainTex) return grainTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#808080';
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) { // soft light and dark freckles; drawn wrapped so the picture tiles
+    const x = Math.random() * 128, y = Math.random() * 128, r = 1 + Math.random() * 3.5;
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.1)';
+    for (const [ox, oy] of [[0, 0], [128, 0], [-128, 0], [0, 128], [0, -128]]) { g.beginPath(); g.arc(x + ox, y + oy, r, 0, Math.PI * 2); g.fill(); }
+  }
+  grainTex = new THREE.CanvasTexture(c);
+  grainTex.wrapS = grainTex.wrapT = THREE.RepeatWrapping;
+  grainTex.repeat.set(4, 4);
+  return grainTex;
+}
+const clay = (color, extra) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.82, metalness: 0, sheen: 0.7, sheenRoughness: 0.55, sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.65), bumpMap: grain(), bumpScale: 0.6, ...extra });
+const fuzz = (color) => clay(color, { roughness: 1, sheen: 1, sheenRoughness: 0.8, bumpScale: 1.4 });
+const satin = (color, extra) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4, ...extra });
+const flat = (color) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
+const solid = (mesh, cast = true) => { mesh.castShadow = cast; mesh.receiveShadow = true; return mesh; };
+// Light shared by both scenes: warm from above, a violet bounce from below so shadows are colored instead of
+// grey, and a cool rim from behind that picks out the edges.
+function light(scene, renderer) {
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping; // keeps the pastels true while letting highlights roll off softly
+  renderer.toneMappingExposure = 1.24;
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.42;
+  scene.add(new THREE.HemisphereLight(0xfff6ea, 0xe4dcff, 1.25));
+  const rim = new THREE.DirectionalLight(0xdfe4ff, 0.8);
+  rim.position.set(4.5, 3.5, -4);
+  scene.add(rim);
+  const sun = new THREE.DirectionalLight(0xfff1e0, 1.6);
+  sun.position.set(-3.2, 6.5, 5.5);
+  scene.add(sun);
+  return sun;
+}
+
+// A tiny sleepy face: two eyes, a smile and blush. squash evens out stretched textures.
+function face(g, x, y, s, squash = 1) {
+  g.save();
+  g.translate(x, y);
+  g.scale(squash, 1);
+  g.fillStyle = INK_CSS;
+  for (const side of [-1, 1]) { g.beginPath(); g.arc(side * s * 1.15, 0, s * 0.3, 0, Math.PI * 2); g.fill(); }
+  g.beginPath(); g.arc(0, s * 0.12, s * 0.42, 0.25, Math.PI - 0.25); g.lineWidth = s * 0.16; g.lineCap = 'round'; g.strokeStyle = INK_CSS; g.stroke();
+  g.fillStyle = 'rgba(255,110,120,.5)';
+  for (const side of [-1, 1]) { g.beginPath(); g.ellipse(side * s * 1.95, s * 0.55, s * 0.5, s * 0.3, 0, 0, Math.PI * 2); g.fill(); }
+  g.restore();
+}
+
+// ---------- capsules: a clear top over a colored bottom with a tiny face, and a rolled paper slip inside ----------
+// Shared by the machine and by the capsule that rolls loose over the page.
+function capsuleKit() {
+  const topGeo = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+  const botGeo = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
+  const bandGeo = new THREE.TorusGeometry(1.0, 0.04, 8, 40);
+  const deckGeo = new THREE.CircleGeometry(0.97, 32); // closes the colored half, so you cannot see through it from above
+  deckGeo.rotateX(-Math.PI / 2);
+  const rollGeo = new THREE.CylinderGeometry(0.27, 0.27, 1.02, 20);
+  const tieGeo = new THREE.TorusGeometry(0.28, 0.06, 8, 20);
+  const clearTop = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.24, roughness: 0.05, clearcoat: 1, envMapIntensity: 2.4, depthWrite: false });
+  const bandMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.6 });
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0xfff3e6, roughness: 1 });
+  const tieMat = clay(BODY);
+  // the slip of paper: candy stripes, the same ones the reveal card wears
+  const stripes = document.createElement('canvas');
+  stripes.width = stripes.height = 64;
+  { const g = stripes.getContext('2d'); g.fillStyle = '#FFF8EE'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#FFC9D6'; g.lineWidth = 11; for (let x = -64; x < 128; x += 32) { g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 64, 0); g.stroke(); } }
+  const stripeTex = new THREE.CanvasTexture(stripes);
+  stripeTex.colorSpace = THREE.SRGBColorSpace;
+  stripeTex.wrapS = stripeTex.wrapT = THREE.RepeatWrapping;
+  stripeTex.repeat.set(3, 2);
+  const rollMat = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.9 });
+  const colorMats = new Map();
+  // The prize capsule wears a star where the others have a face, and carries a stubby paint marker instead of a slip.
+  const penBody = satin(0xfff8ee);
+  const penCapGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.4, 20);
+  const penTipGeo = new THREE.CylinderGeometry(0.2, 0.09, 0.2, 16);
+  const penTip = new THREE.MeshStandardMaterial({ color: PLUM, roughness: 0.7 });
+  function colorMat(hex, star) {
+    const key = hex + (star ? '*' : '');
+    if (colorMats.has(key)) return colorMats.get(key);
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = hex;
+    g.fillRect(0, 0, 512, 256);
+    // The picture wraps once around the half sphere, so it is stretched sideways near the seam: squash the face to match.
+    if (star) {
+      g.save(); g.translate(128, 96); g.scale(0.57, 1);
+      g.beginPath();
+      for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 - Math.PI / 2; const rr = i % 2 ? 30 : 62; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); }
+      g.closePath(); g.lineJoin = 'round'; g.lineWidth = 12; g.strokeStyle = '#FAD86F'; g.stroke(); g.fillStyle = '#FAD86F'; g.fill();
+      g.restore();
+      face(g, 128, 100, 13, 0.57);
+    } else face(g, 128, 92, 34, 0.57);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const mat = satin(0xffffff, { map: tex });
+    colorMats.set(key, mat);
+    return mat;
+  }
+  function capsule(hex, r, star = false) {
+    const g = new THREE.Group();
+    const band = new THREE.Mesh(bandGeo, bandMat);
+    band.rotation.x = Math.PI / 2;
+    const roll = new THREE.Group(); // the paper, leaning inside the clear half
+    const tie = new THREE.Mesh(tieGeo, tieMat);
+    tie.rotation.x = Math.PI / 2;
+    if (star) {
+      const top = new THREE.Mesh(penCapGeo, tieMat);
+      top.position.y = 0.5;
+      const tip = new THREE.Mesh(penTipGeo, penTip);
+      tip.position.y = -0.6;
+      roll.add(new THREE.Mesh(rollGeo, penBody), top, tip);
+    } else roll.add(new THREE.Mesh(rollGeo, rollMat), tie);
+    roll.position.set(0.05, 0.3, 0);
+    roll.rotation.set(0.25, 0, -0.5);
+    const lid = new THREE.Mesh(topGeo, clearTop);
+    lid.renderOrder = 2;
+    const base = solid(new THREE.Mesh(botGeo, colorMat(hex, star)));
+    const deck = new THREE.Mesh(deckGeo, deckMat);
+    g.add(base, deck, roll, band, lid);
+    g.userData.parts = { lid, base, deck, roll, band };
+    g.scale.setScalar(r);
+    g.renderOrder = 2;
+    return g;
+  }
+  return { capsule };
+}
+
+export function createToy(canvas, { reduced = false, labels = {}, bare = false, fixedRes = false } = {}) {
   let R = 0.2; // capsule radius; setCount sizes it to the party
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  let res = Math.min(window.devicePixelRatio || 1, 2); // drawn sharpness; a slow phone steps it down (see frame)
+  renderer.setPixelRatio(res);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false; // shadows are redrawn only on frames where something moved
 
   const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.3;
-  // Warm light from above, with a violet bounce from below so the shadows are colored instead of grey.
-  scene.add(new THREE.HemisphereLight(0xfff6ea, 0xe4dcff, 1.3));
-  const sun = new THREE.DirectionalLight(0xfff1e0, 1.55);
-  sun.position.set(-3.2, 6.5, 5.5);
+  const sun = light(scene, renderer);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 5.4, bottom: -1, near: 1, far: 18 });
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.02;
-  sun.shadow.radius = 5;
-  scene.add(sun);
+  sun.shadow.radius = 6;
 
   const camera = new THREE.PerspectiveCamera(26, 0.8, 0.1, 50);
   camera.position.set(0, 4.5, 11.6);
@@ -72,12 +206,6 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   rig.rotation.y = BASE_TURN;
 
   // ---------- materials and small builders ----------
-  // The look is soft clay: matte, rounded, with a faint velvet sheen at the edges and warm light.
-  const clay = (color, extra) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.82, metalness: 0, sheen: 0.7, sheenRoughness: 0.55, sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.65), ...extra });
-  const fuzz = (color) => clay(color, { roughness: 1, sheen: 1, sheenRoughness: 0.8 });
-  const satin = (color, extra) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4, ...extra });
-  const flat = (color) => new THREE.MeshBasicMaterial({ color });
-  const solid = (mesh, cast = true) => { mesh.castShadow = cast; mesh.receiveShadow = true; return mesh; };
   const box = (w, h, d, r, mat) => solid(new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 6, r), mat));
   const disc3 = (r, h, mat, seg = 32) => { const m = solid(new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat)); m.rotation.x = Math.PI / 2; return m; };
   const ball = (r, mat, sx = 1, sy = 1, sz = 1) => { const m = solid(new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), mat)); m.scale.set(sx, sy, sz); return m; };
@@ -105,7 +233,8 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   // Lower half: the works. Upper half: a chamber open at the front, closed by a bowed clear window.
   const red = clay(BODY);
   const trim = fuzz(SNOW);
-  add(box(W, LOW_H, D, 0.16, red), 0, BASE + LOW_H / 2, 0);
+  const lower = add(box(W, LOW_H, D, 0.16, red), 0, BASE + LOW_H / 2, 0);
+  const bodyParts = [lower];
   for (const [x, z] of [[-0.62, 0.62], [0.62, 0.62], [-0.62, -0.62], [0.62, -0.62]]) add(solid(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.05, BASE + 0.04, 16), clay(BODY_LO))), x, BASE / 2, z);
   { // the chamber walls: a U seen from above. Its arms stop short of the front, where the clear shell takes over.
     const t = 0.1, r = 0.16, w = W / 2, d = D / 2, end = -d + SHELL;
@@ -119,6 +248,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     const geo = new THREE.ExtrudeGeometry(u, { depth: TOP_H, bevelEnabled: false, curveSegments: 10 });
     geo.rotateX(-Math.PI / 2);
     const walls = add(solid(new THREE.Mesh(geo, red), false), 0, SEAM, 0);
+    bodyParts.push(walls);
     walls.castShadow = false; // otherwise the capsules would sit in the dark
     // the lining of the chamber
     const lining = new THREE.MeshStandardMaterial({ color: 0xf6c6c2, roughness: 1, side: THREE.DoubleSide }); // a pale tint of the body red, so the window stays part of the machine
@@ -129,6 +259,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   }
   const lid = add(box(W + 0.14, 0.24, D + 0.44, 0.1, red, false), 0, SEAM + TOP_H + 0.1, 0.15); // flat cap, deep enough to cover the window's bulge
   lid.castShadow = false;
+  bodyParts.push(lid);
   // the cap's little lock button
   const lock = add(disc3(0.055, 0.05, satin(BUTTER), 28), 0.52, SEAM + TOP_H + 0.1, D / 2 + 0.38);
   const keyhole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 12), flat(PLUM));
@@ -180,6 +311,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   const farSide = new THREE.Mesh(cheekGeo, new THREE.MeshStandardMaterial({ color: 0xf6c6c2, roughness: 1, side: THREE.DoubleSide }));
   farSide.position.set(-GX + 0.006, 0, WIN_Z);
   shell.add(farSide);
+  const hideFarSide = () => { farSide.position.x = (Math.sin(rig.rotation.y) > 0 ? 1 : -1) * (GX - 0.006); }; // it swaps sides when the machine is turned around
   // molded edges: a soft clear rod along every edge of the shell, bright at its rims
   const bead = glass.clone();
   bead.uniforms.tint.value = new THREE.Color(0xffffff);
@@ -250,9 +382,10 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
     mesh.renderOrder = 8;
     mesh.repaint = () => { const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); paint(g, c.width, c.height); tex.needsUpdate = true; };
+    mesh.touch = (fn) => { fn(c.getContext('2d')); tex.needsUpdate = true; }; // add to the picture without repainting it all
     mesh.repaint();
     return mesh;
   }
@@ -262,18 +395,6 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     let s = size;
     do { g.font = `${weight} ${s}px ${FONT}`; s -= 2; } while (g.measureText(text).width > maxW && s > 10);
   };
-  // A tiny sleepy face: two eyes, a smile and blush. squash evens out stretched textures.
-  function face(g, x, y, s, squash = 1) {
-    g.save();
-    g.translate(x, y);
-    g.scale(squash, 1);
-    g.fillStyle = INK_CSS;
-    for (const side of [-1, 1]) { g.beginPath(); g.arc(side * s * 1.15, 0, s * 0.3, 0, Math.PI * 2); g.fill(); }
-    g.beginPath(); g.arc(0, s * 0.12, s * 0.42, 0.25, Math.PI - 0.25); g.lineWidth = s * 0.16; g.lineCap = 'round'; g.strokeStyle = INK_CSS; g.stroke();
-    g.fillStyle = 'rgba(255,110,120,.5)';
-    for (const side of [-1, 1]) { g.beginPath(); g.ellipse(side * s * 1.95, s * 0.55, s * 0.5, s * 0.3, 0, 0, Math.PI * 2); g.fill(); }
-    g.restore();
-  }
   const miniCapsule = (g, x, y, r, color) => { // clear top, colored bottom with a face
     g.beginPath(); g.arc(x, y, r, Math.PI, 0); g.fillStyle = 'rgba(221,228,255,.9)'; g.fill();
     g.beginPath(); g.arc(x, y, r, 0, Math.PI); g.fillStyle = color; g.fill();
@@ -367,11 +488,31 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   if (!bare) scene.add(shadow); // bare: the machine alone, for the still poster
   darkPage.addEventListener('change', () => { shadow.repaint(); kick(); });
 
+  // ---------- the back: a cream note board held on by four screws, and a vent ----------
+  // Nothing on the page points at it. Drag the machine sideways and it turns around.
+  const BOARD = { w: 1.24, h: 1.6, y: BASE + LOW_H / 2 + 0.02, scale: 300 };
+  const BACK = -D / 2;
+  add(slab(BOARD.w + 0.12, BOARD.h + 0.12, 0.05, 0.14, clay(CREAM)), 0, BOARD.y, BACK - 0.012);
+  let paintBoard = () => {};
+  const board = art(BOARD.w, BOARD.h, (g, w, h) => paintBoard(g, w, h), BOARD.scale);
+  board.rotation.y = Math.PI;
+  add(board, 0, BOARD.y, BACK - 0.04);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const screw = add(disc3(0.028, 0.02, satin(BUTTER), 16), sx * (BOARD.w / 2 + 0.005), BOARD.y + sy * (BOARD.h / 2 + 0.005), BACK - 0.04);
+    screw.castShadow = false;
+  }
+  for (let i = 0; i < 4; i++) { const slot = add(new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.05), flat(0xc94a52)), 0, SEAM + 0.5 + i * 0.13, BACK - 0.001); slot.rotation.y = Math.PI; }
+  const HOME_POS = new THREE.Vector3(0, 4.5, 11.6);
+  const HOME_LOOK = new THREE.Vector3(0, 2.22, 0);
+  const DRAW_POS = new THREE.Vector3(0, BOARD.y, D / 2 + 3.95); // close and square-on, for writing
+  const DRAW_LOOK = new THREE.Vector3(0, BOARD.y, 0);
+
   // ---------- coin unit: lamp, slot, price label and return button on one long pill ----------
   add(slab(1.2, 0.44, 0.08, 0.22, clay(CREAM)), 0, SLOT.y, FRONT - 0.01);
   const ledMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.4, emissive: 0x000000 });
   add(disc3(0.058, 0.03, clay(SNOW), 24), -0.42, SLOT.y, FRONT + 0.03);
-  add(ball(0.04, ledMat, 1, 1, 0.7), -0.42, SLOT.y, FRONT + 0.045).castShadow = false;
+  const lamp = add(ball(0.04, ledMat, 1, 1, 0.7), -0.42, SLOT.y, FRONT + 0.045);
+  lamp.castShadow = false;
   const funnel = add(slab(0.2, 0.5, 0.07, 0.07, satin(BUTTER)), SLOT.x, SLOT.y, FRONT + 0.04); // chunky lips that guide the coin
   const slit = add(new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.3), flat(PLUM)), SLOT.x, SLOT.y, FRONT + 0.078);
   funnel.add(slit); slit.position.set(0, 0, 0.038); // the slit rides on the lips, which breathe while they wait for a token
@@ -407,6 +548,21 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     g.beginPath(); g.arc(w * 0.8, y, r, 0, Math.PI * 2); g.strokeStyle = 'rgba(41,32,77,.35)'; g.lineWidth = h * 0.05; g.stroke();
   });
   add(steps, 0, SEAM - 0.2, D / 2 + 0.004);
+
+  // soft contact shadows under the raised parts, so they sit on the body instead of floating
+  const contact = (w, h, strength) => art(w, h, (g, cw, ch) => {
+    g.translate(cw / 2, ch / 2);
+    g.scale(1, ch / cw);
+    const grad = g.createRadialGradient(0, 0, cw * 0.2, 0, 0, cw / 2);
+    grad.addColorStop(0, `rgba(120,20,45,${strength})`);
+    grad.addColorStop(0.62, `rgba(120,20,45,${strength * 0.55})`);
+    grad.addColorStop(1, 'rgba(120,20,45,0)');
+    g.fillStyle = grad;
+    g.fillRect(-cw / 2, -cw / 2, cw, cw);
+  }, 96);
+  add(contact(1.18, 1.18, 0.34), DIAL.x + 0.02, DIAL.y - 0.05, D / 2 + 0.002);
+  add(contact(0.8, 0.8, 0.34), CHUTE.x + 0.02, CHUTE.y - 0.04, D / 2 + 0.002);
+  add(contact(1.56, 0.74, 0.3), 0.02, SLOT.y - 0.05, D / 2 + 0.002);
 
   // ---------- chute: a round porthole with a swinging clear door ----------
   // printed rings around the door and the handle, as on the real machines
@@ -464,62 +620,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   cap.position.z = 0.27;
   dial.add(knurl, dialFace, decal, grip, cap);
 
-  // ---------- capsules: a clear top over a colored bottom with a tiny face, and a rolled paper slip inside ----------
-  const topGeo = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);
-  const botGeo = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
-  const bandGeo = new THREE.TorusGeometry(1.0, 0.04, 8, 40);
-  const deckGeo = new THREE.CircleGeometry(0.97, 32); // closes the colored half, so you cannot see through it from above
-  deckGeo.rotateX(-Math.PI / 2);
-  const rollGeo = new THREE.CylinderGeometry(0.27, 0.27, 1.02, 20);
-  const tieGeo = new THREE.TorusGeometry(0.28, 0.06, 8, 20);
-  const clearTop = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.24, roughness: 0.05, clearcoat: 1, envMapIntensity: 2.4, depthWrite: false });
-  const bandMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.6 });
-  const deckMat = new THREE.MeshStandardMaterial({ color: 0xfff3e6, roughness: 1 });
-  const tieMat = clay(BODY);
-  // the slip of paper: candy stripes, the same ones the reveal card wears
-  const stripes = document.createElement('canvas');
-  stripes.width = stripes.height = 64;
-  { const g = stripes.getContext('2d'); g.fillStyle = '#FFF8EE'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#FFC9D6'; g.lineWidth = 11; for (let x = -64; x < 128; x += 32) { g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 64, 0); g.stroke(); } }
-  const stripeTex = new THREE.CanvasTexture(stripes);
-  stripeTex.colorSpace = THREE.SRGBColorSpace;
-  stripeTex.wrapS = stripeTex.wrapT = THREE.RepeatWrapping;
-  stripeTex.repeat.set(3, 2);
-  const rollMat = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.9 });
-  const colorMats = new Map();
-  function colorMat(hex) {
-    if (colorMats.has(hex)) return colorMats.get(hex);
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
-    const g = c.getContext('2d');
-    g.fillStyle = hex;
-    g.fillRect(0, 0, 512, 256);
-    // The picture wraps once around the half sphere, so it is stretched sideways near the seam: squash the face to match.
-    face(g, 128, 92, 34, 0.57);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    const mat = satin(0xffffff, { map: tex });
-    colorMats.set(hex, mat);
-    return mat;
-  }
-  function capsule(hex, r) {
-    const g = new THREE.Group();
-    const band = new THREE.Mesh(bandGeo, bandMat);
-    band.rotation.x = Math.PI / 2;
-    const roll = new THREE.Group(); // the paper, leaning inside the clear half
-    const tie = new THREE.Mesh(tieGeo, tieMat);
-    tie.rotation.x = Math.PI / 2;
-    roll.add(new THREE.Mesh(rollGeo, rollMat), tie);
-    roll.position.set(0.05, 0.3, 0);
-    roll.rotation.set(0.25, 0, -0.5);
-    const lid = new THREE.Mesh(topGeo, clearTop);
-    lid.renderOrder = 2;
-    g.add(solid(new THREE.Mesh(botGeo, colorMat(hex))), new THREE.Mesh(deckGeo, deckMat), roll, band, lid);
-    g.scale.setScalar(r);
-    g.renderOrder = 2;
-    return g;
-  }
+  const { capsule } = capsuleKit();
 
   // ---------- the token ----------
   const coin = new THREE.Group();
@@ -537,6 +638,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   }
   coin.visible = false;
   rig.add(coin);
+  const coinTone = (kind) => gold.color.set(kind === 'mint' ? 0x6fd3a2 : 0xffd35a); // the stray token is mint, a person's own is gold
 
   // ---------- physics: spheres in a box ----------
   const balls = [];
@@ -625,7 +727,14 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     for (const fn of [...anims]) { if (fn(dt) === false) anims.delete(fn); else again = true; }
     const dy = turnGoal - rig.rotation.y;
     const dx = tiltGoal - rig.rotation.x;
-    if (Math.abs(dy) > 0.0008 || Math.abs(dx) > 0.0008) { rig.rotation.y += dy * Math.min(1, dt * 7); rig.rotation.x += dx * Math.min(1, dt * 7); again = true; }
+    if (Math.abs(dy) > 0.0008 || Math.abs(dx) > 0.0008) {
+      const k = reduced ? 1 : Math.min(1, dt * 7);
+      rig.rotation.y += dy * k;
+      rig.rotation.x += dx * k;
+      hideFarSide();
+      again = !reduced;
+    }
+    if (Math.abs(wob) > 0.0005 || Math.abs(wobV) > 0.005) { wobV += (-110 * wob - 8 * wobV) * dt; wob += wobV * dt; rig.rotation.z = wob; again = true; } else if (wob) { wob = 0; rig.rotation.z = 0; }
     // The waiting lamp and the ready ring pulse slowly; that alone is drawn at a gentle rate to spare the battery.
     let pulse = false;
     if (mode === 'locked' && !reduced) {
@@ -638,26 +747,42 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
       glow.material.opacity = 0.55 + 0.4 * Math.sin(now / 210);
       pulse = true;
     }
+    renderer.shadowMap.needsUpdate = shade || again;
+    shade = false;
     renderer.render(scene, camera);
+    // A phone that cannot keep up gets a slightly softer picture instead of a stuttering one.
+    if (again && !fixedRes && res > 1) {
+      const took = performance.now() - now;
+      slow = took > 26 ? slow + 1 : Math.max(0, slow - 1);
+      if (slow > 24) { slow = 0; res = Math.max(1, res - 0.5); renderer.setPixelRatio(res); resize(); }
+    }
     if (again) kick();
-    else if (pulse && !idle) idle = setTimeout(() => { idle = 0; kick(); }, 70);
+    else if (pulse && !idle) idle = setTimeout(() => { idle = 0; kick(true); }, 70);
   }
+  let shade = true; // redraw the shadows on the next frame
+  let slow = 0;
+  let wob = 0; // the machine rocks on its feet when knocked, then settles
+  let wobV = 0;
+  function nudge(dir, power) { if (reduced) return; wobV += dir * power; kick(); }
   let paused = false;
   let restBy = 0; // capsules are put to rest by this time even if they are still jiggling
-  function kick() { if (!raf && !paused) raf = requestAnimationFrame(frame); }
+  function kick(soft) { if (!soft) shade = true; if (!raf && !paused) raf = requestAnimationFrame(frame); }
   function wake() { calm = 0; restBy = performance.now() + 5000; if (reduced) return kick(); if (!running) { running = true; lastT = performance.now(); } kick(); }
   // Drawing 3D competes with the keyboard on a phone, so the machine holds still while someone is typing.
   function setPaused(on) {
+    if (paused === Boolean(on)) return;
     paused = Boolean(on);
-    if (paused) { if (raf) cancelAnimationFrame(raf); raf = 0; clearTimeout(idle); idle = 0; } else { lastT = performance.now(); kick(); }
+    if (paused) { pausedAt = performance.now(); if (raf) cancelAnimationFrame(raf); raf = 0; clearTimeout(idle); idle = 0; } else { skew += performance.now() - pausedAt; lastT = performance.now(); kick(); }
   }
+  let pausedAt = 0;
+  let skew = 0; // time spent paused so far, so an animation picks up where it stopped instead of jumping to its end
   // A short eased animation. draw(k) gets 0..1; resolves when done.
   function tween(ms, draw) {
     return new Promise((res) => {
       if (reduced) { draw(1); kick(); return res(); }
-      const began = performance.now(); // wall-clock time, so a slow phone drops frames instead of running in slow motion
+      const began = performance.now() - skew; // wall-clock time, so a slow phone drops frames instead of running in slow motion
       anims.add(() => {
-        const k = Math.min(1, (performance.now() - began) / ms);
+        const k = Math.min(1, (performance.now() - skew - began) / ms);
         draw(k);
         if (k >= 1) { res(); return false; }
         return true;
@@ -696,40 +821,86 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     return Math.hypot(ev.clientX - c.x, ev.clientY - c.y) <= Math.max(22, Math.abs(edgeX - c.x));
   }
   // Small parts that answer a tap, the way you would fiddle with a real machine while you wait.
+  const lampNow = () => { ledMat.color.set(mode === 'locked' ? 0xff6b6f : mode === 'open' ? 0x7df0b4 : 0xfff8ee); ledMat.emissive.set(mode === 'locked' ? 0xff2d3d : mode === 'open' ? 0x1fd67f : 0x000000); ledMat.emissiveIntensity = mode === 'free' ? 0 : 1.4; };
+  const blink = () => tween(520, (k) => { const on = Math.sin(k * Math.PI * 3) > 0; ledMat.emissive.set(on ? 0xffc94a : 0x000000); ledMat.emissiveIntensity = on ? 1.6 : 0; }).then(() => { lampNow(); kick(); });
   const fidgets = [
     { name: 'return', parts: [returnBtn], act() { tween(220, (k) => { returnBtn.position.z = FRONT + 0.035 - Math.sin(k * Math.PI) * 0.03; }); } },
     { name: 'door', parts: [flap, pull], act() { tween(700, (k) => { flapHinge.rotation.x = -Math.sin(k * Math.PI) * 0.75 * (1 - k * 0.4); }); } },
     { name: 'hat', parts: [cone, brim, pom], act() { tween(900, (k) => { hat.rotation.z = HAT_TILT + Math.sin(k * Math.PI * 5) * 0.25 * (1 - k); }); } },
     { name: 'lock', parts: [lock], act() { tween(360, (k) => { lock.rotation.y = Math.sin(k * Math.PI) * 0.9; }); } },
+    { name: 'lamp', parts: [lamp], act() { if (mode === 'free') blink(); } },
+    { name: 'sticker', parts: [sticker], act() { tween(520, (k) => { sticker.rotation.z = -0.14 + Math.sin(k * Math.PI * 4) * 0.22 * (1 - k); }); } },
   ];
   let drag = null;
+  let turning = null; // a sideways drag on the body turns the whole machine around
+  let inking = false; // the back is being written on
+  let pen = false;
+  const boardPoint = () => { const hit = ray.intersectObject(board, false)[0]; return hit ? { x: hit.uv.x, y: 1 - hit.uv.y } : null; };
+  const startTurn = (ev, rect) => {
+    if (mode === 'open') return; // a token is in: the machine stays put until the capsule is out
+    turning = { x: ev.clientX, w: rect.width, moved: false };
+    try { canvas.setPointerCapture(ev.pointerId); } catch {}
+  };
   canvas.style.touchAction = 'pan-y';
   canvas.addEventListener('pointerdown', (ev) => {
     const rect = toNdc(ev);
     ray.setFromCamera(ndc, camera);
+    if (inking) {
+      const at = boardPoint();
+      if (at) { ev.preventDefault(); try { canvas.setPointerCapture(ev.pointerId); } catch {} pen = true; emit('ink', { ...at, phase: 'start' }); }
+      return;
+    }
+    if (facing() === 'back') { // from behind there is nothing to work, only a machine to knock on and turn
+      if (hits(bodyParts)) { nudge(ndc.x < 0 ? 1 : -1, 0.3); emit('body'); }
+      startTurn(ev, rect);
+      return;
+    }
     if (within(dial, 0.42, ev, rect)) {
       ev.preventDefault();
       try { canvas.setPointerCapture(ev.pointerId); } catch {}
       const c = onScreen(dial, rect);
-      drag = { last: Math.atan2(ev.clientY - c.y, ev.clientX - c.x), tick: 0 };
+      drag = { last: Math.atan2(ev.clientY - c.y, ev.clientX - c.x), tick: 0, stopped: false };
       canvas.style.cursor = 'grabbing';
-      emit(mode === 'locked' ? 'locked' : 'grab');
+      if (mode !== 'locked') emit('grab');
       return;
     }
-    if (within(slit, 0.2, ev, rect)) { emit('fidget', 'slot'); return; }
+    if (within(slit, 0.2, ev, rect)) { if (mode === 'free') blink(); emit('fidget', 'slot'); return; }
     for (const f of fidgets) {
       if (hits(f.parts)) { f.act(); emit('fidget', f.name); return; }
     }
-    // poke: capsules near the finger jump away from it
-    let hit = false;
-    for (const b of balls) {
-      tmp.copy(b.p).applyMatrix4(rig.matrixWorld).project(camera);
-      const d = Math.hypot(tmp.x - ndc.x, (tmp.y - ndc.y) * (rect.height / rect.width));
-      if (d < 0.3) { const f = (0.3 - d) * 14; b.v.x += (tmp.x - ndc.x) * f * 3; b.v.y += 2.2 + f; b.v.z += (Math.random() - 0.5) * 2; hit = true; }
+    const side = ndc.x < 0 ? 1 : -1; // a knock on the left tips the machine to the right
+    if (hits([shell])) {
+      // a tap on the window: the capsules under the finger jump, the rest shiver, the machine rocks a hair
+      for (const b of balls) {
+        tmp.copy(b.p).applyMatrix4(rig.matrixWorld).project(camera);
+        const d = Math.hypot(tmp.x - ndc.x, (tmp.y - ndc.y) * (rect.height / rect.width));
+        if (d < 0.3) { const f = (0.3 - d) * 14; b.v.x += (tmp.x - ndc.x) * f * 3; b.v.y += 2.2 + f; b.v.z += (Math.random() - 0.5) * 2; }
+        else { b.v.x += (Math.random() - 0.5) * 0.9; b.v.y += 0.5 + Math.random() * 0.7; }
+      }
+      wake();
+      nudge(side, 0.12);
+      emit('glass');
+      startTurn(ev, rect);
+      return;
     }
-    if (hit) { wake(); emit('poke'); }
+    if (hits(bodyParts)) { jostle(0.12); nudge(side, 0.35); emit('body'); startTurn(ev, rect); }
   });
   canvas.addEventListener('pointermove', (ev) => {
+    if (pen) {
+      toNdc(ev);
+      ray.setFromCamera(ndc, camera);
+      const at = boardPoint();
+      if (at) emit('ink', { ...at, phase: 'move' });
+      return;
+    }
+    if (turning) {
+      const dx = ev.clientX - turning.x;
+      if (!turning.moved && Math.abs(dx) < 14) return;
+      turning.moved = true;
+      dragTurn = (dx / turning.w) * 3.4;
+      aim();
+      return;
+    }
     if (drag) {
       const c = onScreen(dial, canvas.getBoundingClientRect());
       const a = Math.atan2(ev.clientY - c.y, ev.clientX - c.x);
@@ -737,8 +908,10 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
       if (d > Math.PI) d -= Math.PI * 2;
       if (d < -Math.PI) d += Math.PI * 2;
       drag.last = a;
-      if (mode === 'locked') { // a locked handle only gives a little, like the real thing
-        rattle = THREE.MathUtils.clamp(rattle + d * 0.5, -0.2, 0.2);
+      if (mode === 'locked') { // a locked handle gives about twenty degrees, stiffer and stiffer, then hits its stop
+        const room = 1 - Math.min(1, Math.abs(rattle) / 0.4);
+        rattle = THREE.MathUtils.clamp(rattle + d * (0.2 + 0.8 * room), -0.4, 0.4);
+        if (Math.abs(rattle) > 0.3 && !drag.stopped) { drag.stopped = true; nudge(Math.sign(rattle), 0.3); jostle(0.15); emit('locked'); }
         setDial();
         kick();
         return;
@@ -751,9 +924,20 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     }
     const rect = toNdc(ev);
     ray.setFromCamera(ndc, camera);
-    canvas.style.cursor = within(dial, 0.42, ev, rect) ? 'grab' : within(slit, 0.2, ev, rect) || fidgets.some((f) => hits(f.parts)) ? 'pointer' : '';
+    if (inking) { canvas.style.cursor = boardPoint() ? 'crosshair' : ''; return; }
+    if (facing() === 'back') { canvas.style.cursor = 'grab'; return; }
+    canvas.style.cursor = within(dial, 0.42, ev, rect) ? 'grab' : within(slit, 0.2, ev, rect) || fidgets.some((f) => hits(f.parts)) || hits([shell]) ? 'pointer' : '';
   });
   const letGo = () => {
+    if (pen) { pen = false; emit('ink', { phase: 'end' }); return; }
+    if (turning) {
+      // Past a fifth of the way round it carries on to the other face; less than that and it swings back.
+      if (turning.moved && Math.abs(dragTurn) > 0.7) { turnBase += Math.sign(dragTurn) * Math.PI * Math.max(1, Math.round(Math.abs(dragTurn) / Math.PI)); emit('face', facing()); }
+      dragTurn = 0;
+      turning = null;
+      aim();
+    }
+    if (drag && mode === 'locked' && !drag.stopped) emit('locked'); // even a light touch gets an answer
     drag = null;
     canvas.style.cursor = '';
     if (rattle) { const from = rattle; tween(260, (k) => { rattle = from * (1 - k) * Math.cos(k * 9); setDial(); }).then(() => { rattle = 0; setDial(); kick(); }); }
@@ -766,7 +950,36 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
 
   // ---------- what play.js can ask for ----------
   function spin(deg) { dialAngle += deg; setDial(); kick(); }
-  function lean(x, y) { turnGoal = BASE_TURN + THREE.MathUtils.clamp(x, -1, 1) * 0.16; tiltGoal = THREE.MathUtils.clamp(y, -1, 1) * 0.05; kick(); }
+  // Which way the machine faces: its resting angle, plus a lean toward the pointer or the tilt, plus any drag in progress.
+  let turnBase = 0; // a multiple of half a turn: even is the front, odd is the back
+  let dragTurn = 0;
+  let steady = false; // square-on and still, for writing on the back
+  let leanX = 0, leanY = 0;
+  let deep = false; // a tilted phone turns the machine further than a passing mouse does
+  const facing = () => (Math.abs(Math.round(turnBase / Math.PI)) % 2 ? 'back' : 'front');
+  function aim() {
+    turnGoal = turnBase + dragTurn + (steady ? 0 : BASE_TURN + leanX * (deep ? 0.36 : 0.2));
+    tiltGoal = steady ? 0 : leanY * (deep ? 0.15 : 0.07);
+    kick();
+  }
+  function lean(x, y) { leanX = THREE.MathUtils.clamp(x, -1, 1); leanY = THREE.MathUtils.clamp(y, -1, 1); aim(); }
+  // Turn to show one face. square: come in close and square-on, ready to be written on.
+  let camK = 0;
+  function turnTo(side, square = false) {
+    const back = side === 'back';
+    if ((facing() === 'back') !== back) { turnBase += turnBase > 0 ? -Math.PI : Math.PI; emit('face', facing()); }
+    steady = back && square;
+    aim();
+    const from = camK, to = steady ? 1 : 0;
+    if (from === to) return Promise.resolve();
+    return tween(650, (k) => {
+      camK = from + (to - from) * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+      camera.position.lerpVectors(HOME_POS, DRAW_POS, camK);
+      camera.lookAt(tmp.lerpVectors(HOME_LOOK, DRAW_LOOK, camK));
+    });
+  }
+  // While on, touches on the back board are reported as 'ink' (x and y from 0 to 1) instead of turning the machine.
+  function setInk(on) { inking = Boolean(on); pen = false; canvas.style.touchAction = inking ? 'none' : 'pan-y'; }
   function jostle(power) {
     for (const b of balls) { b.v.x += (Math.random() - 0.5) * 3.4 * power; b.v.y += Math.random() * 3 * power; b.v.z += (Math.random() - 0.5) * 2.4 * power; }
     wake();
@@ -812,18 +1025,41 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   }
   // Phone gravity in screen terms: x right, y down, z toward the viewer. Units of g.
   function setGravity(x, y, z) {
-    grav.set(THREE.MathUtils.clamp(x, -3, 3) * G, -THREE.MathUtils.clamp(y, -3, 3) * G, THREE.MathUtils.clamp(z, -3, 3) * G);
-    lean(x * 1.4, 0);
+    const side = facing() === 'back' ? -1 : 1; // seen from behind, left and right swap
+    grav.set(side * THREE.MathUtils.clamp(x, -3, 3) * G, -THREE.MathUtils.clamp(y, -3, 3) * G, side * THREE.MathUtils.clamp(z, -3, 3) * G);
+    // The machine turns as the phone does, the way a real thing held in the hand would: lean it left and right
+    // to see round its sides, tip it back to look down on its cap. How far back the phone is usually held
+    // drifts to the centre, so it works lying on a sofa as well as standing up.
+    const pitch = Math.atan2(-z, Math.max(0.2, y));
+    if (pitchRest === null) pitchRest = pitch;
+    pitchRest += (pitch - pitchRest) * 0.012;
+    const px = THREE.MathUtils.clamp(x * 1.6, -1, 1);
+    const py = THREE.MathUtils.clamp((pitch - pitchRest) * 2.2, -1, 1);
+    // A hand is never perfectly still: ignore the tremble, so a held phone does not redraw the machine forever.
+    if (Math.abs(px - leanAt.x) > 0.04 || Math.abs(py - leanAt.y) > 0.04) { leanAt.x = px; leanAt.y = py; deep = true; lean(px, py); }
     if (!running && grav.distanceTo(asleepAt) > 0.8) wake();
+  }
+  const leanAt = { x: 0, y: 0 };
+  let pitchRest = null;
+  // A shaken phone throws the capsules the other way, the way loose things lurch in a shaken box.
+  // x right, y up, z toward the viewer, in m/s2 with gravity already taken out.
+  function shake(x, y, z) {
+    const k = 0.055;
+    for (const b of balls) {
+      const own = 0.6 + Math.random() * 0.8; // each capsule takes the jolt a little differently
+      b.v.x = THREE.MathUtils.clamp(b.v.x - x * k * own + (Math.random() - 0.5) * 0.5, -7, 7);
+      b.v.y = THREE.MathUtils.clamp(b.v.y - y * k * own + Math.random() * 0.5, -7, 7);
+      b.v.z = THREE.MathUtils.clamp(b.v.z - z * k * own + (Math.random() - 0.5) * 0.5, -7, 7);
+    }
+    nudge(x < 0 ? 1 : -1, Math.min(0.5, Math.hypot(x, y) * 0.02));
+    wake();
   }
   function setMode(next) {
     mode = next;
     slotGlow.material.opacity = 0;
     funnel.scale.setScalar(1);
     glow.material.opacity = next === 'open' && reduced ? 0.8 : 0;
-    ledMat.color.set(next === 'locked' ? 0xff6b6f : next === 'open' ? 0x7df0b4 : 0xfff8ee);
-    ledMat.emissive.set(next === 'locked' ? 0xff2d3d : next === 'open' ? 0x1fd67f : 0x000000);
-    ledMat.emissiveIntensity = next === 'free' ? 0 : 1.4;
+    lampNow();
     if (next === 'locked' && reduced) slotGlow.material.opacity = 0.9;
     kick();
   }
@@ -831,11 +1067,15 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   function points() {
     rig.updateMatrixWorld();
     const rect = canvas.getBoundingClientRect();
-    return { slot: { ...onScreen(slit, rect), size: rect.height * 0.047 }, dial: onScreen(dial, rect) };
+    const doorAt = onScreen(flap, rect);
+    flap.getWorldPosition(tmp2).add(tmp.set(0.185, 0, 0).applyQuaternion(rig.quaternion)).project(camera);
+    const doorSize = Math.abs(rect.left + ((tmp2.x + 1) / 2) * rect.width - doorAt.x);
+    return { slot: { ...onScreen(slit, rect), size: rect.height * 0.047 }, dial: onScreen(dial, rect), door: { ...doorAt, size: doorSize }, ret: onScreen(returnBtn, rect) };
   }
   const slotPoint = () => points().slot;
   // The token turns edge-on, slips into the slot and unlocks the handle. Resolves once it is in.
-  async function insertCoin() {
+  async function insertCoin(kind) {
+    coinTone(kind);
     coin.visible = true;
     const from = new THREE.Vector3(SLOT.x + 0.18, SLOT.y + 0.16, FRONT + 0.75);
     const mouth = new THREE.Vector3(SLOT.x, SLOT.y, FRONT + 0.16);
@@ -849,11 +1089,41 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
     coin.visible = false;
     setMode('open');
   }
+  // The return button hands the token back: it slides out of the slot and the handle locks again.
+  async function ejectCoin() {
+    coinTone();
+    const mouth = new THREE.Vector3(SLOT.x, SLOT.y, FRONT + 0.16);
+    coin.visible = true;
+    coin.rotation.set(0, Math.PI / 2, 0);
+    await tween(200, (k) => { coin.position.set(mouth.x, mouth.y, mouth.z - 0.26 + k * 0.26); });
+    emit('coin');
+    await tween(300, (k) => { coin.position.set(mouth.x + 0.25 * k, mouth.y - 0.9 * k * k, mouth.z + 0.5 * k); coin.rotation.z = k * 5; });
+    coin.visible = false;
+    setMode('locked');
+  }
+  // Shaken hard enough, the machine coughs up a token somebody left in the coin return.
+  // Resolves with the point on the page where it comes loose.
+  async function spit() {
+    coinTone('mint');
+    fidgets[0].act();
+    coin.visible = true;
+    emit('coin');
+    const from = returnBtn.position;
+    await tween(420, (k) => {
+      coin.position.set(from.x + 0.16 * k, from.y + 0.22 * Math.sin(k * Math.PI) - 0.2 * k * k, FRONT + 0.1 + 0.55 * k);
+      coin.rotation.set(0, Math.PI / 2 * (1 - k), k * 7);
+    });
+    rig.updateMatrixWorld();
+    const at = onScreen(coin, canvas.getBoundingClientRect());
+    coin.visible = false;
+    kick();
+    return at;
+  }
   // A capsule rolls out through the flap and sits in the tray. Resolves when it has landed.
   let prize = null;
-  function drop(hex) {
+  function drop(hex, star = false) {
     clearPrize();
-    const mine = capsule(hex, 0.185);
+    const mine = capsule(hex, 0.185, star);
     prize = mine;
     prize.renderOrder = 6;
     rig.add(prize);
@@ -879,5 +1149,191 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false }
   function setLabels(next) { Object.assign(labels, next); card.repaint(); tag.repaint(); sticker.repaint(); plate.repaint(); sideName.repaint(); kick(); }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setLabels({}));
 
-  return { setCount, hop, jostle, spin, autoSpin, drop, clearPrize, setMode, setPaused, slotPoint, points, insertCoin, setGravity, setLabels, on: (name, fn) => { handlers[name] = fn; }, colors: COLORS, kick };
+  return { setCount, hop, jostle, shake, spin, autoSpin, drop, clearPrize, setMode, setPaused, slotPoint, points, insertCoin, ejectCoin, spit, nudge, setGravity, setLabels, face: turnTo, facing, setInk,
+    // The note board on the back: its size in pixels, paint(fn) to redraw it all, touch(fn) to add to it.
+    board: { w: Math.round(BOARD.w * BOARD.scale), h: Math.round(BOARD.h * BOARD.scale), paint(fn) { paintBoard = fn; board.repaint(); kick(); }, touch(fn) { board.touch(fn); kick(); } }, on: (name, fn) => { handlers[name] = fn; }, colors: COLORS, kick, frames: () => renderer.info.render.frame };
+}
+
+// ---------- the capsule that leaves the machine ----------
+// One 3D capsule drawn on a clear canvas that covers the whole window. It falls out of the machine's door,
+// bounces off whatever page elements it meets, then floats to the middle to be cracked open.
+// Positions are in CSS pixels, measured like the page: x to the right, y down.
+export function createLoose(canvas, { reduced = false } = {}) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const scene = new THREE.Scene();
+  light(scene, renderer);
+  const camera = new THREE.OrthographicCamera(0, 1, 0, -1, -3000, 3000);
+  camera.position.z = 1000;
+  const { capsule } = capsuleKit();
+  let W = 1, H = 1;
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    renderer.setSize(W, H, false);
+    camera.right = W;
+    camera.bottom = -H;
+    camera.updateProjectionMatrix();
+  }
+  addEventListener('resize', () => { resize(); if (cap) { pos.x = Math.min(W - r, Math.max(r, pos.x)); pos.y = Math.min(H - r, pos.y); } });
+  resize();
+
+  let cap = null; // the capsule group, or null when nothing is out
+  let parts = null;
+  let state = 'idle'; // 'fall' | 'float' | 'idle'
+  let r = 20;
+  const pos = { x: 0, y: 0 };
+  const vel = { x: 0, y: 0 };
+  const pull = { x: 0, y: 1 }; // which way is down, in g; a tilted phone changes it
+  let roll = 0, turn = 0; // how far it has rolled, and a little tumble
+  let rock = 0, rockV = 0; // it rocks when tapped
+  let swellBy = 0;
+  let still = 0;
+  let rects = () => [];
+  let onHit = null;
+  let restDone = null;
+  let raf = 0;
+  let last = 0;
+  const anims = new Set();
+
+  function place() {
+    cap.position.set(pos.x, -pos.y, 0);
+    cap.scale.setScalar(r * (1 + swellBy));
+    const held = state === 'float' ? 1 : 0; // once it is floating in front of you, it turns as the phone does
+    sway.x += (sway.tx - sway.x) * 0.14;
+    sway.y += (sway.ty - sway.y) * 0.14;
+    cap.rotation.set(0.16 + sway.y * held, turn + sway.x * held, roll + rock);
+  }
+  const sway = { x: 0, y: 0, tx: 0, ty: 0 };
+  function collide() {
+    const walls = [[pos.x - r < 0, 1, 0, r - pos.x], [pos.x + r > W, -1, 0, pos.x + r - W], [pos.y + r > H, 0, -1, pos.y + r - H]];
+    let touching = false;
+    for (const [hit, nx, ny, deep] of walls) if (hit) { bounce(nx, ny, deep, null); touching = true; }
+    for (const box of rects()) {
+      const cx = Math.max(box.left, Math.min(box.right, pos.x));
+      const cy = Math.max(box.top, Math.min(box.bottom, pos.y));
+      let dx = pos.x - cx, dy = pos.y - cy;
+      let d = Math.hypot(dx, dy);
+      if (d >= r) continue;
+      if (d < 0.001) { dx = 0; dy = -1; d = 0; pos.y = box.top - r; bounce(0, -1, 0, box.el); } // ended up inside: sit on top
+      else bounce(dx / d, dy / d, r - d, box.el);
+      touching = true;
+    }
+    return touching;
+  }
+  function bounce(nx, ny, deep, el) {
+    pos.x += nx * deep;
+    pos.y += ny * deep;
+    const vn = vel.x * nx + vel.y * ny;
+    if (vn >= 0) return;
+    vel.x -= 1.42 * vn * nx;
+    vel.y -= 1.42 * vn * ny;
+    vel.x *= 0.985;
+    if (-vn > 140 && onHit) onHit(el, Math.min(1, -vn / 900));
+  }
+  function frame(now) {
+    raf = 0;
+    const dt = Math.min(0.033, Math.max(0.001, (now - last) / 1000));
+    last = now;
+    if (!cap) return;
+    if (state === 'fall') {
+      for (let i = 0; i < 2; i++) { // two small steps, so it cannot tunnel through a thin element
+        vel.x += pull.x * 2300 * dt / 2;
+        vel.y += pull.y * 2300 * dt / 2;
+        pos.x += vel.x * dt / 2;
+        pos.y += vel.y * dt / 2;
+        const touching = collide();
+        if (touching && Math.hypot(vel.x, vel.y) < 45) still += dt / 2; else if (!touching) still = 0;
+      }
+      roll -= (vel.x / r) * dt;
+      turn += (vel.x / r) * dt * 0.25;
+      if (still > 0.3 && restDone) { const done = restDone; restDone = null; done(); }
+    }
+    if (Math.abs(rock) > 0.001 || Math.abs(rockV) > 0.01) { rockV += (-160 * rock - 9 * rockV) * dt; rock += rockV * dt; } else rock = 0;
+    for (const fn of [...anims]) if (fn() === false) anims.delete(fn);
+    place();
+    renderer.render(scene, camera);
+    kick();
+  }
+  function kick() { if (!raf && cap) raf = requestAnimationFrame(frame); }
+  function tween(ms, draw) {
+    return new Promise((res) => {
+      if (reduced) { draw(1); return res(); }
+      const began = performance.now();
+      anims.add(() => { const k = Math.min(1, (performance.now() - began) / ms); draw(k); if (k >= 1) { res(); return false; } return true; });
+      kick();
+    });
+  }
+
+  return {
+    // Let a capsule go at a point. solids() lists the page elements it can land on; hit(el, power) hears each bump.
+    launch({ x, y, size, grow = size, color, star = false, vx = 0, vy = 0 }, solids, hit) {
+      this.hide();
+      cap = capsule(color, 1, star);
+      parts = cap.userData.parts;
+      scene.add(cap);
+      pos.x = x; pos.y = y; vel.x = vx; vel.y = vy;
+      r = size; roll = 0; turn = 0.5; rock = 0; rockV = 0; swellBy = 0; still = 0;
+      let cache = [], stamp = 0;
+      rects = () => { const now = performance.now(); if (now - stamp > 200) { stamp = now; cache = solids(); } return cache; }; // the page may scroll under it
+      onHit = hit;
+      state = 'fall';
+      canvas.hidden = false;
+      last = performance.now();
+      if (grow > size) tween(420, (k) => { if (state === 'fall') r = size + (grow - size) * (1 - (1 - k) * (1 - k)); }); // it comes toward you as it leaves the machine
+      kick();
+    },
+    // Resolves when it has come to rest on something.
+    rested() { return new Promise((res) => { restDone = res; }); },
+    setGravity(x, y) {
+      pull.x = Math.max(-1.5, Math.min(1.5, x));
+      pull.y = Math.max(-1.5, Math.min(1.5, y));
+      sway.tx = Math.max(-0.6, Math.min(0.6, x * 0.9));
+      sway.ty = Math.max(-0.35, Math.min(0.35, (0.8 - y) * 0.7));
+    },
+    // Float to a point and grow to a size, turning to face front.
+    center({ x, y, size }) {
+      if (!cap) return Promise.resolve();
+      state = 'float';
+      const from = { x: pos.x, y: pos.y, r, roll, turn };
+      const turns = Math.round(from.roll / (Math.PI * 2)) * Math.PI * 2; // settle upright by the shortest way round
+      return tween(520, (k) => {
+        const e = 1 - Math.pow(1 - k, 3);
+        pos.x = from.x + (x - from.x) * e;
+        pos.y = from.y + (y - from.y) * e - Math.sin(k * Math.PI) * 26;
+        r = from.r + (size - from.r) * e;
+        roll = from.roll + (turns - from.roll) * e;
+        turn = from.turn * (1 - e);
+      }).then(() => { roll = 0; });
+    },
+    // A tap or a shake makes it rock; swell(0..1) fattens it as it gets close to opening.
+    rock(power, side) { rockV += (side || (Math.random() < 0.5 ? -1 : 1)) * power * 5; kick(); },
+    swell(p) { swellBy = 0.12 * p; kick(); },
+    // The clear half flies off, the colored half drops away and the paper jumps up.
+    open() {
+      if (!cap) return Promise.resolve();
+      state = 'float';
+      const { lid, base, deck, band, roll: paper } = parts;
+      return tween(460, (k) => {
+        const e = 1 - (1 - k) * (1 - k);
+        lid.position.set(-0.5 * e, 2.6 * e, 0);
+        lid.rotation.z = 0.9 * e;
+        lid.scale.setScalar(1 - 0.5 * k * k);
+        for (const part of [base, deck, band]) { part.position.y = -2.4 * k * k; part.scale.setScalar(1 - 0.4 * k * k); }
+        paper.position.y = 0.3 + 0.9 * e;
+        paper.rotation.set(0.25 * (1 - e), 0, -0.5 * (1 - e));
+        paper.scale.setScalar((1 + 0.7 * e) * (k > 0.75 ? Math.max(0.01, 1 - (k - 0.75) * 4) : 1));
+      });
+    },
+    hide() {
+      if (cap) scene.remove(cap);
+      cap = null;
+      parts = null;
+      state = 'idle';
+      restDone = null;
+      anims.clear();
+      canvas.hidden = true;
+    },
+    get out() { return Boolean(cap); },
+  };
 }

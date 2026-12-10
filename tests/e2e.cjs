@@ -43,6 +43,14 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
     return name;
   };
 
+  // The big capsule is cracked open with three taps (the flat one is an unseen tap target under the 3D one).
+  const tapCapsule = async (page) => {
+    const box = await page.evaluate(() => { const b = document.querySelector('#stage .cap-big').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+    for (let i = 0; i < 4; i++) { await page.mouse.click(box.x, box.y); await page.waitForTimeout(200); }
+  };
+  // What a phone reports when it is moved: side is the jolt in m/s2.
+  const jolt = (page, side) => page.evaluate((a) => window.dispatchEvent(new DeviceMotionEvent('devicemotion', { acceleration: { x: a, y: a * 0.4, z: 0 }, accelerationIncludingGravity: { x: a, y: 9.8, z: 1 }, rotationRate: { alpha: 0, beta: 0, gamma: 0 }, interval: 16 })), side);
+
   // ---------- organizer on a desktop ----------
   const ana = await person('Ana', { viewport: { width: 1280, height: 820 } });
   await ana.goto(base + '/', { waitUntil: 'networkidle' });
@@ -144,7 +152,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   check('two turns of the handle drop the capsule', true);
   await ben.waitForSelector('.stage-tip');
   await ben.waitForTimeout(700);
-  for (let i = 0; i < 3; i++) { await ben.click('#stage .cap-big', { force: true }); await ben.waitForTimeout(150); }
+  await tapCapsule(ben);
   const benGot = await revealed(ben);
   await snap(ben, 'e2e-phone-reveal');
   await ben.click('#stage-done');
@@ -203,6 +211,84 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await ben.reload({ waitUntil: 'networkidle' });
   await ben.waitForFunction(() => document.querySelector('#main h2'));
   check('friends then see that the party is gone', (await ben.textContent('#main')).includes('could not find'));
+
+  // ---------- a machine nobody is touching costs nothing ----------
+  await live(ana);
+  await ana.mouse.move(640, 400);
+  await ana.waitForTimeout(7000); // the capsules settle
+  const drawn = () => ana.evaluate(() => window.Gacha.frames());
+  let before = await drawn();
+  await ana.waitForTimeout(2000);
+  check('an idle machine is not redrawn', (await drawn()) === before, `${(await drawn()) - before} frames in 2 s`);
+  // Wake it (a capsule hops), then count the pictures drawn over 40 screen refreshes, without and with scrolling.
+  const busyFrames = (scroll) => ana.evaluate((scroll) => new Promise((res) => {
+    window.Gacha.hop(0);
+    const from = window.Gacha.frames();
+    let i = 0;
+    const go = () => { if (scroll) scrollBy(0, i < 20 ? 6 : -6); if (++i < 40) requestAnimationFrame(go); else res(window.Gacha.frames() - from); };
+    requestAnimationFrame(go);
+  }), scroll);
+  const moving = await busyFrames(false);
+  await ana.waitForTimeout(6500);
+  const scrolling = await busyFrames(true);
+  check('the machine holds still while the page scrolls', moving > 10 && scrolling <= 3, `${moving} frames when still, ${scrolling} while scrolling`);
+  await ana.waitForTimeout(400);
+
+  // ---------- the hidden part: three hard shakes, a stray token, a marker, a note on the back ----------
+  const finderCtx = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await finderCtx.addInitScript(() => { if (window.DeviceMotionEvent) window.DeviceMotionEvent.requestPermission = async () => 'granted'; });
+  const finder = await finderCtx.newPage();
+  pages.push(['Finder', finder]);
+  finder.on('pageerror', (e) => problems.push(`Finder: ${e.message}`));
+  finder.on('console', (m) => { if (m.type() === 'error' && !/status of 4\d\d/.test(m.text())) problems.push(`Finder: ${m.text()}`); });
+  await finder.goto(base + '/', { waitUntil: 'networkidle' });
+  await live(finder);
+  await finder.click('.tilt');
+  check('the tilt button says what happened', (await finder.textContent('.tilt')).includes('Tilt is on'));
+  await jolt(finder, 0);
+  for (let i = 0; i < 6; i++) { await jolt(finder, i % 2 ? -10 : 10); await finder.waitForTimeout(120); }
+  await finder.waitForTimeout(600);
+  check('ordinary shaking only rattles the capsules', (await finder.locator('.stray').count()) === 0);
+  for (let i = 0; i < 3; i++) { await jolt(finder, i % 2 ? -26 : 26); await finder.waitForTimeout(340); }
+  await finder.waitForSelector('.stray', { timeout: 20000 });
+  check('three hard shakes knock a stray token loose', true);
+  await finder.waitForTimeout(2500);
+  await snap(finder, 'e2e-stray-token');
+  await finder.locator('.stray').click({ force: true });
+  await finder.waitForSelector('.stage-tip', { timeout: 60000 });
+  await finder.waitForTimeout(700);
+  await tapCapsule(finder);
+  await finder.waitForSelector('#stage .egg:not([hidden])', { timeout: 30000 });
+  check('its capsule holds a marker', (await finder.textContent('#stage .egg')).includes('marker'));
+  await snap(finder, 'e2e-marker');
+  await finder.click('#stage .egg .btn');
+  await finder.waitForSelector('.pen-bar.tools', { timeout: 30000 });
+  await finder.waitForTimeout(1500);
+  const pad = await finder.locator('#toy').boundingBox();
+  await finder.mouse.move(pad.x + pad.width * 0.3, pad.y + pad.height * 0.4);
+  await finder.mouse.down();
+  await finder.mouse.move(pad.x + pad.width * 0.5, pad.y + pad.height * 0.55, { steps: 6 });
+  await finder.mouse.move(pad.x + pad.width * 0.7, pad.y + pad.height * 0.4, { steps: 6 });
+  await finder.mouse.up();
+  await snap(finder, 'e2e-writing');
+  await finder.click('.pen-bar .btn.go');
+  await finder.waitForSelector('.toast');
+  const wall = await (await finder.request.get(base + '/api/santa?wall=1')).json();
+  check('the note is saved to the shared board, with no name on it', wall.notes.length >= 1 && wall.notes.every((n) => Object.keys(n).sort().join() === 'id,s'), JSON.stringify(wall).slice(0, 120));
+  await finder.reload({ waitUntil: 'networkidle' });
+  await live(finder);
+  await finder.waitForSelector('.pen-chip');
+  check('the marker is kept on that phone', true);
+  // anyone can turn the machine around and read the board
+  const asked = ana.waitForRequest((r) => r.url().includes('wall=1'), { timeout: 20000 }).then(() => true, () => false);
+  const body = await ana.locator('#toy').boundingBox();
+  await ana.mouse.move(body.x + body.width * 0.3, body.y + body.height * 0.36);
+  await ana.mouse.down();
+  await ana.mouse.move(body.x + body.width * 0.85, body.y + body.height * 0.36, { steps: 8 });
+  await ana.mouse.up();
+  check('dragging the machine sideways turns it around to show the board', await asked);
+  await ana.waitForTimeout(1200);
+  await snap(ana, 'e2e-back');
 
   check('no page errors or blocked resources', problems.length === 0, problems.join(' | '));
   await browser.close();

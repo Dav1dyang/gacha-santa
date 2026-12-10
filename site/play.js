@@ -38,7 +38,7 @@ function sound(name, arg) {
     kit[name](arg);
   } catch {}
 }
-const sfx = Object.fromEntries(['tick', 'tap', 'clack', 'click', 'locked', 'coin', 'drop', 'pop', 'jingle'].map((name) => [name, (arg) => sound(name, arg)]));
+const sfx = new Proxy({}, { get: (_, name) => (arg) => sound(name, arg) }); // sfx.coin(), sfx.clack(0.4), ... one for every effect in sound.js
 const soundBtn = $('#sound');
 function showSound() {
   if (!soundBtn) return;
@@ -50,10 +50,12 @@ if (soundBtn) {
     muted = !muted;
     try { localStorage.setItem('gs:mute', muted ? '1' : '0'); } catch {}
     showSound();
-    sfx.tap();
+    sfx.press();
   });
 }
 showSound();
+// Every button on the page gives a soft press.
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.btn')) sfx.press(); }, true);
 
 // ---------- the 3D machine, loaded after the page has painted ----------
 // Until it arrives, and on devices without WebGL, a still picture of the machine stands in
@@ -64,6 +66,10 @@ let onTurn = null;
 let waiting = false; // true while this person still has a token to drop in
 let onLocked = null;
 let token = null; // the token button currently on the page, if any
+let makeLoose = null; // builds the capsule that rolls loose over the page (made on first use)
+let loose = null;
+let releaseHolds = () => {}; // lets the machine draw again no matter what was holding it still
+let cancelTurn = null; // set while a token is in and the handle has not been turned: calling it hands the token back
 const labels = () => ({ sign: t('machine.plate'), price: t('machine.price'), rule: t('machine.rule') });
 const describe = () => canvas.setAttribute('aria-label', shown ? t('machine.count', { n: shown }) : t('machine.label'));
 async function loadToy() {
@@ -72,7 +78,9 @@ async function loadToy() {
     if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) return;
     const mod = await import('/toy3d.js');
     // ?bare draws the machine without its floor shadow; tools/render-assets.cjs uses it for the still poster.
-    toy = mod.createToy(canvas, { reduced, labels: labels(), bare: new URLSearchParams(location.search).has('bare') });
+    const ask = new URLSearchParams(location.search);
+    toy = mod.createToy(canvas, { reduced, labels: labels(), bare: ask.has('bare'), fixedRes: ask.has('bare') || ask.has('crisp') });
+    makeLoose = mod.createLoose;
     toy.setCount(shown, false);
     toy.setMode(waiting ? 'locked' : 'free');
     toy.on('turn', (gain) => { if (onTurn) onTurn(gain); });
@@ -80,23 +88,42 @@ async function loadToy() {
     toy.on('poke', () => { buzz(8); sfx.tap(); });
     toy.on('coin', () => { buzz(18); sfx.coin(); });
     toy.on('clack', (strength) => sfx.clack(strength));
+    toy.on('glass', () => { buzz(5); sfx.glass(); });
+    toy.on('body', () => { buzz(10); sfx.knock(); });
     // A locked handle only rattles: remind them where the token goes.
     toy.on('locked', () => { buzz([18, 40, 18]); sfx.locked(); if (onLocked) onLocked(); });
     // The small parts answer a tap. Tapping the slot while a token is waiting drops it in.
     toy.on('fidget', (part) => {
       buzz(8);
       if (part === 'slot' && token && !busy) return token.go(false);
-      if (part === 'hat') return sfx.jingle();
-      if (part === 'door') return sfx.tap();
-      sfx.click();
+      if (part === 'return' && cancelTurn) return cancelTurn(); // the return button really does return the token
+      sfx[{ hat: 'jingle', door: 'flap', return: 'spring', lock: 'latch', lamp: 'beep', sticker: 'flick' }[part] || 'click']();
     });
+    toy.on('face', () => { buzz(14); sfx.swivel(); });
     frame.classList.add('live');
-    // Hold the machine still while someone types, so the keyboard stays quick on phones.
+    // Drawing 3D competes with everything else a phone is doing. The machine holds still while someone types,
+    // while the page is scrolling, and whenever it is off screen or the tab is in the background.
+    const holds = new Set();
+    const hold = (why, on) => { if (on && !busy) holds.add(why); else holds.delete(why); toy.setPaused(holds.size > 0); };
+    releaseHolds = () => { holds.clear(); toy.setPaused(false); };
     const typing = (e) => e.target && e.target.tagName === 'INPUT' && !e.target.readOnly;
-    document.addEventListener('focusin', (e) => { if (typing(e) && !busy) toy.setPaused(true); });
-    document.addEventListener('focusout', (e) => { if (typing(e)) toy.setPaused(false); });
-    if (typing({ target: document.activeElement })) toy.setPaused(true);
+    document.addEventListener('focusin', (e) => { if (typing(e)) hold('typing', true); });
+    document.addEventListener('focusout', (e) => { if (typing(e)) hold('typing', false); });
+    if (typing({ target: document.activeElement })) hold('typing', true);
+    let scrollEnd = 0;
+    addEventListener('scroll', () => {
+      hold('scroll', true);
+      clearTimeout(scrollEnd);
+      scrollEnd = setTimeout(() => hold('scroll', false), 140);
+    }, { passive: true });
+    if (window.IntersectionObserver) new IntersectionObserver((seen) => hold('away', !seen[seen.length - 1].isIntersecting)).observe(frame);
+    document.addEventListener('visibilitychange', () => hold('hidden', document.hidden));
     offerTilt();
+    // The hidden parts (the note board on the back, and how to get a marker) load last and are never needed.
+    const more = document.createElement('script');
+    more.src = '/egg.js';
+    more.onload = () => { try { window.GachaEgg.start({ toy, frame, t, el, sfx, buzz, reduced, isBusy: () => busy, play, solids, bump, flyToSlot, tiltFans, onLang: window.GS.onLang }); } catch {} };
+    document.head.append(more);
   } catch {
     toy = null;
   }
@@ -126,6 +153,11 @@ const mustAsk = Boolean(DM) && typeof DM.requestPermission === 'function';
 let tiltOn = false;
 let upSign = 0;
 let chip = null;
+const lean = { x: 0, y: 1, z: 0 }; // which way is down, smoothed, in g
+const still = { x: 0, y: 0, z: 0 }; // a slow average, for phones that only report movement with gravity mixed in
+let tiltAt = 0;
+let shakeAt = 0;
+const tiltFans = []; // others who want to know which way is down, and when the phone is shaken
 function onTilt(e) {
   const g = e.accelerationIncludingGravity;
   if (!g || g.x == null || !toy) return;
@@ -135,14 +167,43 @@ function onTilt(e) {
     if (Math.abs(g.y) < 4) return;
     upSign = g.y > 0 ? 1 : -1;
   }
+  const now = performance.now();
+  // A shake: movement with gravity taken out. It throws the capsules around inside the machine.
+  let a = e.acceleration;
+  for (const k of ['x', 'y', 'z']) still[k] += ((g[k] || 0) - still[k]) * 0.08;
+  if (!a || a.x == null) a = { x: g.x - still.x, y: g.y - still.y, z: (g.z || 0) - still.z };
+  const force = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+  if (force > 6 && now - shakeAt > 50) {
+    shakeAt = now;
+    toy.shake(a.x || 0, a.y || 0, a.z || 0);
+    for (const fan of tiltFans) if (fan.shake) fan.shake(a.x || 0, a.y || 0, force);
+  }
+  // The lean: thirty readings a second is plenty, smoothed so a trembling hand does not keep everything awake.
+  if (now - tiltAt < 33) return;
+  tiltAt = now;
   const k = upSign / 9.8;
-  toy.setGravity(-g.x * k, g.y * k, -(g.z || 0) * k);
+  lean.x += (-g.x * k - lean.x) * 0.4;
+  lean.y += (g.y * k - lean.y) * 0.4;
+  lean.z += (-(g.z || 0) * k - lean.z) * 0.4;
+  toy.setGravity(lean.x, lean.y, lean.z);
+  if (loose && loose.out) loose.setGravity(lean.x, lean.y); // the loose capsule rolls the way the phone leans, too
+  for (const fan of tiltFans) if (fan.lean) fan.lean(lean.x, lean.y);
 }
 function startTilt() {
-  if (chip) { chip.remove(); chip = null; }
+  if (chip && !chip.dataset.said) { chip.remove(); chip = null; }
   if (tiltOn || reduced || !DM) return;
   tiltOn = true;
   addEventListener('devicemotion', onTilt);
+}
+// The chip under the machine says its piece, then bows out.
+function chipSays(key, ms) {
+  if (!chip) return;
+  const mine = chip;
+  mine.dataset.said = key;
+  mine.disabled = true;
+  mine.classList.add('said');
+  mine.replaceChildren(el('span', {}, t(key)));
+  setTimeout(() => { mine.remove(); if (chip === mine) chip = null; }, ms);
 }
 function offerTilt() {
   if (!DM || reduced) return;
@@ -153,10 +214,12 @@ function offerTilt() {
     navigator.permissions.query({ name: 'accelerometer' }).then((st) => { if (st.state === 'granted') startTilt(); }).catch(() => {});
   } catch {}
   if (touchy && !tiltOn) {
-    chip = el('button', { class: 'link', type: 'button' }, t('tilt.chip'));
+    // A small phone with a ball rolling inside it shows what the button is for before anyone reads a word.
+    chip = el('button', { class: 'tilt', type: 'button' }, el('i', {}), el('span', {}, el('b', {}, t('tilt.title')), el('small', {}, t('tilt.sub'))));
     chip.onclick = async () => {
-      try { if ((await DM.requestPermission()) === 'granted') startTilt(); } catch {}
-      if (chip) { chip.remove(); chip = null; }
+      let ok = false;
+      try { ok = (await DM.requestPermission()) === 'granted'; } catch {}
+      if (ok) { chipSays('tilt.on', 2800); startTilt(); sfx.chime(); buzz([10, 40, 10]); if (toy) toy.jostle(0.8); } else chipSays('tilt.off', 4200);
     };
     frame.after(chip);
   }
@@ -261,7 +324,9 @@ function makeToken(text, label, onInsert) {
   return btn;
 }
 async function flyToSlot(btn) {
+  if (toy && toy.facing() === 'back') await toy.face('front'); // the slot is on the front
   if (reduced || !toy) { btn.style.visibility = 'hidden'; return; }
+  sfx.whoosh();
   let slot = toy.slotPoint();
   if (slot.y < 30 || slot.y > innerHeight - 30) { frame.scrollIntoView({ block: 'center' }); slot = toy.slotPoint(); }
   const r = btn.getBoundingClientRect();
@@ -277,6 +342,33 @@ async function flyToSlot(btn) {
       { duration: 400, easing: 'cubic-bezier(.45,0,.75,.45)', fill: 'forwards' }).finished;
   } catch {}
   btn.style.visibility = 'hidden';
+}
+
+// ---------- the capsule on the page ----------
+function getLoose() {
+  if (loose || !makeLoose) return loose;
+  try { loose = makeLoose($('#loose'), { reduced }); } catch { makeLoose = null; }
+  return loose;
+}
+// The page elements a loose capsule can land on and bounce off.
+// whole: every one on the page, measured from the top of the page instead of the top of the window.
+function solids(whole) {
+  const out = [];
+  const ox = whole ? scrollX : 0;
+  const oy = whole ? scrollY : 0;
+  for (const node of document.querySelectorAll('#main, #roster .tag, #host, .bar .mark, .bar .tools, #chips .chip, .foot, #about .card, .tilt')) {
+    if (node.closest('[hidden]')) continue;
+    const b = node.getBoundingClientRect();
+    if (b.width < 8 || (!whole && (b.bottom < 0 || b.top > innerHeight))) continue;
+    out.push({ el: node, left: b.left + ox, top: b.top + oy, right: b.right + ox, bottom: b.bottom + oy });
+  }
+  return out;
+}
+// Whatever it hits gives a little.
+function bump(node, power, voice = 'tap') {
+  sfx[voice](power);
+  buzz(6);
+  if (node && node.animate) node.animate([{ transform: 'translateY(0)' }, { transform: `translateY(${2 + power * 5}px)` }, { transform: 'translateY(0)' }], { duration: 240, easing: 'ease-out' });
 }
 
 // ---------- the reveal ----------
@@ -299,18 +391,22 @@ function confetti(box) {
 let busy = false;
 // Plays the whole reveal and resolves when the person closes it.
 // viaDrag: they dragged their token over themselves. onOpen: called at the moment the capsule opens.
-async function play({ name, wish, color, viaDrag, onOpen }) {
+// egg: the prize capsule instead of a person's own. It holds a marker, and play resolves with what they chose to do with it.
+async function play({ name, wish, color, viaDrag, onOpen, egg = false }) {
   if (busy) return;
   busy = true;
+  releaseHolds();
   const useMotion = await (askedMotion || motionReady());
   askedMotion = null;
   // With a touch screen or a motion sensor the person does the work; with a mouse it plays by itself.
   const hands = !reduced && Boolean(toy) && (viaDrag || useMotion || touchy);
   const cap = $('.cap-big', stage);
-  const slip = $('.slip', stage);
+  const slip = egg ? eggCard() : $('.slip', stage);
+  $('.slip', stage).hidden = true;
   const skipBtn = $('#stage-skip');
   const mainCard = $('#main');
   let skipped = false;
+  let cancelled = false;
   let auto = !hands;
   const wait = async (ms) => { const end = Date.now() + ms; while (!skipped && Date.now() < end) await sleep(40); };
   // Runs until a 0..1 meter is full. connect(add) wires up whatever feeds it and returns a cleanup.
@@ -333,18 +429,20 @@ async function play({ name, wish, color, viaDrag, onOpen }) {
       if (p >= 1) finish();
     };
     cleanup = connect(add);
-    poll = setInterval(() => { if (skipped || auto) finish(); }, 60);
+    poll = setInterval(() => { if (skipped || auto || cancelled) finish(); }, 60);
     if (finished && cleanup) cleanup();
   });
 
-  $('.slip-name', stage).textContent = name;
-  $('#slip-wish').textContent = wish ? t('reveal.hint', { wish }) : t('reveal.nohint');
+  if (!egg) {
+    $('.slip-name', stage).textContent = name;
+    $('#slip-wish').textContent = wish ? t('reveal.hint', { wish }) : t('reveal.nohint');
+  }
   cap.style.setProperty('--c', color);
   cap.style.animation = '';
   cap.style.transform = '';
   cap.style.scale = '';
   cap.style.cursor = '';
-  cap.classList.remove('open');
+  cap.classList.remove('open', 'ghost');
   cap.hidden = false;
   slip.hidden = true;
   $('.confetti', stage).replaceChildren();
@@ -355,15 +453,17 @@ async function play({ name, wish, color, viaDrag, onOpen }) {
   if (!reduced) {
     frame.scrollIntoView({ behavior: 'smooth', block: 'center' });
     // The token drops into the slot, the lamp turns green and the handle unlocks.
-    if (toy) await toy.insertCoin();
-    if (hands) {
+    if (toy) { await toy.face('front'); await toy.insertCoin(egg ? 'mint' : 'gold'); }
+    if (hands && !egg) {
       // Step one: two full turns of the dial drop the capsule. A finger on the dial or a shaken phone both turn it.
       const bar = el('i', {});
       const card = el('div', { class: 'card center' },
         el('h2', {}, t(useMotion ? 'play.spin.title.motion' : 'play.spin.title')),
         el('p', {}, t(useMotion ? 'play.spin.body.motion' : 'play.spin.body')),
         el('div', { class: 'meter' }, bar),
-        el('button', { class: 'link', type: 'button', onclick: () => { auto = true; } }, t('play.spin.auto')));
+        el('button', { class: 'link', type: 'button', onclick: () => { auto = true; } }, t('play.spin.auto')),
+        el('button', { class: 'link', type: 'button', onclick: () => { cancelled = true; } }, t('play.spin.cancel')));
+      cancelTurn = () => { cancelled = true; };
       mainCard.hidden = true;
       mainCard.before(card);
       let ticks = 0;
@@ -379,75 +479,126 @@ async function play({ name, wish, color, viaDrag, onOpen }) {
         }) : null;
         return () => { onTurn = null; if (stop) stop(); };
       });
+      cancelTurn = null;
       card.remove();
       mainCard.hidden = false;
+      if (cancelled) {
+        // They changed their mind (someone walked in, perhaps): the token comes back out and nothing is revealed.
+        if (toy) await toy.ejectCoin();
+        busy = false;
+        return;
+      }
     }
-    if (auto) {
+    if (auto || egg) {
       // The machine turns its own dial: two turns, with the capsules tumbling.
       if (toy) { toy.autoSpin(1500); toy.jostle(1); }
       const rattle = setInterval(() => { if (toy) toy.jostle(0.7); sfx.tick(); }, 190);
       await wait(1550);
       clearInterval(rattle);
     }
-    if (toy) toy.drop(color);
+    if (toy) toy.drop(color, egg);
     buzz(30);
     sfx.drop();
-    await wait(toy ? 1000 : 300);
+    await wait(toy ? 950 : 300);
+    // The capsule tumbles out of the machine and onto the page, bouncing off whatever it meets.
+    const ball = toy && !skipped ? getLoose() : null;
+    if (ball) {
+      const door = toy.points().door;
+      toy.clearPrize();
+      ball.launch({ x: door.x, y: door.y, size: Math.max(18, door.size), grow: Math.max(28, door.size * 1.5), color, star: egg, vx: 110 + Math.random() * 170, vy: -280 }, solids, bump);
+      await Promise.race([ball.rested(), wait(2600)]);
+      await wait(280);
+    }
     stage.hidden = false;
+    if (ball) {
+      // The flat capsule stays as an unseen tap target; the 3D one floats up to sit exactly over it.
+      cap.classList.add('ghost');
+      const spot = cap.getBoundingClientRect();
+      if (!skipped) sfx.whoosh();
+      if (skipped) ball.hide(); else await ball.center({ x: spot.left + spot.width / 2, y: spot.top + spot.height / 2, size: spot.width / 2 });
+    }
+    const live = () => ball && ball.out;
     if (hands && !auto && !skipped) {
       // Step two: crack it open. Each tap is a third of the way; shaking fills the rest. It rocks and swells as it goes.
       const tip = el('p', { class: 'stage-tip' }, t(useMotion ? 'play.crack.motion' : 'play.crack'));
       stage.append(tip);
       skipBtn.textContent = t('play.crack.auto');
       skipBtn.onclick = () => { auto = true; };
-      await wait(600);
+      await wait(ball ? 150 : 600);
       cap.style.animation = 'none';
       cap.style.cursor = 'pointer';
-      await meter((p) => { cap.style.scale = String(1 + p * 0.12); }, (add) => {
-        const tap = () => {
+      await meter((p) => { if (live()) ball.swell(p); else cap.style.scale = String(1 + p * 0.12); }, (add) => {
+        const tap = (e) => {
           buzz(12);
           sfx.tap();
-          cap.animate([{ transform: 'rotate(-13deg)' }, { transform: 'rotate(10deg)' }, { transform: 'rotate(-5deg)' }, { transform: 'rotate(0deg)' }], { duration: 320 });
+          const box = cap.getBoundingClientRect();
+          if (live()) ball.rock(1, e.clientX < box.left + box.width / 2 ? 1 : -1);
+          else cap.animate([{ transform: 'rotate(-13deg)' }, { transform: 'rotate(10deg)' }, { transform: 'rotate(-5deg)' }, { transform: 'rotate(0deg)' }], { duration: 320 });
           add(0.34);
         };
         cap.addEventListener('pointerdown', tap);
-        const stop = useMotion ? watchMotion((gain, side) => { cap.style.transform = `rotate(${clamp(side * 2.2, -22, 22)}deg)`; add(gain, side); }) : null;
+        const stop = useMotion ? watchMotion((gain, side) => {
+          if (live()) { if (gain > 0) ball.rock(gain * 5, side < 0 ? -1 : 1); } else cap.style.transform = `rotate(${clamp(side * 2.2, -22, 22)}deg)`;
+          add(gain, side);
+        }) : null;
         return () => { cap.removeEventListener('pointerdown', tap); if (stop) stop(); };
       });
       tip.remove();
+    } else if (live()) {
+      const sway = setInterval(() => { if (live()) ball.rock(0.55); }, 430);
+      await wait(1500);
+      clearInterval(sway);
     } else {
       await wait(1950);
     }
-    cap.classList.add('open');
     buzz([40, 60, 90]);
-    if (!skipped) sfx.pop();
-    await wait(skipped ? 0 : 380);
+    if (!skipped) sfx[egg ? 'sparkle' : 'pop']();
+    if (live() && !skipped) await ball.open(); else { cap.classList.add('open'); await wait(skipped ? 0 : 380); }
+    if (ball) { ball.hide(); cap.hidden = true; }
   } else {
     stage.hidden = false;
   }
   // The capsule is open.
-  cap.hidden = reduced || skipped;
+  cap.hidden = cap.hidden || reduced || skipped;
   slip.hidden = false;
   skipBtn.hidden = true;
   if (!reduced) confetti($('.confetti', stage));
-  $('#stage-done').focus({ preventScroll: true });
+  const buttons = slip.querySelectorAll('button');
+  buttons[0].focus({ preventScroll: true });
   if (onOpen) onOpen();
-  await new Promise((res) => {
-    const done = () => { document.removeEventListener('keydown', onKey); res(); };
-    const onKey = (e) => { if (e.key === 'Escape') done(); };
+  // The first button is the main way out; Escape and any second button are the quiet one.
+  const choice = await new Promise((res) => {
+    const done = (how) => { document.removeEventListener('keydown', onKey); res(how); };
+    const onKey = (e) => { if (e.key === 'Escape') done('later'); };
     document.addEventListener('keydown', onKey);
-    $('#stage-done').onclick = done;
+    buttons.forEach((b, i) => { b.onclick = () => done(i ? 'later' : 'go'); });
   });
   stage.hidden = true;
+  slip.hidden = true;
   if (toy) { toy.clearPrize(); toy.setMode(waiting ? 'locked' : 'free'); }
   busy = false;
+  return choice;
+}
+// The card the prize capsule opens to.
+function eggCard() {
+  let card = $('.egg', stage);
+  if (card) card.remove(); // rebuilt each time, so it is always in the current language
+  card = el('div', { class: 'slip egg', hidden: true },
+    el('i', { class: 'pen-art' }),
+    el('p', { class: 'slip-label' }, t('egg.title')),
+    el('p', {}, t('egg.body')),
+    el('button', { class: 'btn', type: 'button' }, t('egg.go')),
+    el('button', { class: 'link', type: 'button' }, t('egg.later')));
+  $('.slip', stage).after(card);
+  return card;
 }
 
 window.GS.onLang(() => {
   describe();
   showSound();
   if (toy) toy.setLabels(labels());
-  if (chip) chip.textContent = t('tilt.chip');
+  if (chip && chip.dataset.said) chip.replaceChildren(el('span', {}, t(chip.dataset.said)));
+  else if (chip) chip.replaceChildren(el('i', {}), el('span', {}, el('b', {}, t('tilt.title')), el('small', {}, t('tilt.sub'))));
 });
 
 window.Gacha = {
@@ -468,5 +619,7 @@ window.Gacha = {
   nudgeToken() { if (token) token.nudge(); },
   // Where the coin slot and the handle are on the page right now (null until the 3D machine has loaded).
   points: () => (toy ? toy.points() : null),
+  // How many pictures of the machine have been drawn so far. Tests use it to prove an idle machine costs nothing.
+  frames: () => (toy ? toy.frames() : 0),
 };
 })();

@@ -34,6 +34,7 @@ Organizer extras, all on the organizer desk: budget and exchange day, co-organiz
 | Retention | Every change renews a 60 day expiry, so a party deletes itself 60 days after its last change. The creator can delete it at any time. |
 | Search engines | Party pages send `noindex` and are not in the sitemap. |
 | Abuse | Creating, joining and guessing addresses are rate limited per network (best effort, in memory). A strict Content-Security-Policy allows only this site's own scripts. Everything people type is written to the page as text, never as markup. |
+| The note board | The machine has one public, anonymous drawing board (see [docs/interaction.md](docs/interaction.md), which has spoilers). A note is a few marker lines and nothing else: no name, no party, no address. It is small on purpose, rate limited, and the site's owner can wipe it or switch it off. |
 
 The draw is one random cycle (shuffle everyone, each person gives to the next), so nobody draws themselves and no two people draw each other.
 
@@ -65,6 +66,8 @@ node tests/e2e.cjs          # in another
 |---|---|---|
 | `BLOB_READ_WRITE_TOKEN` | yes | Added by the connected Blob store. Parties are stored as `parties/<address>.json`. |
 | `SELFTEST_KEY` | no | Any secret string. `GET /api/santa?selftest=<key>` then plays a whole party against real storage and cleans up after itself. |
+| `WALL_KEY` | recommended | Any secret string. Lets you wipe the public note board or take one note down (`{"action":"wall-clean","key":"..."}`). Without it nobody can, including you. |
+| `WALL_OFF` | no | Set to `1` to close the note board: nothing is shown and nothing can be written. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | no | Turns on an optional email field. When names are drawn, each person who left an address is emailed their personal link through [Resend](https://resend.com). Off on the public site: on an open site it would let strangers send mail from your domain, so only switch it on for a deployment you keep to yourself, and add email to the "What do you store?" answer. |
 
 **Using your own domain:** add it in Vercel, then change `url` in `site.config.json`. Canonical links, the sitemap, social cards and `hreflang` all follow from that one line.
@@ -84,14 +87,17 @@ lib/store.js          one private JSON blob per party, with compare-and-swap wri
 lib/words.js          friendly party addresses
 site/index.html       page template ({{t:key}} is filled per language at build time)
 site/app.js           party logic: who is in, what state the party is in, what each person can do
-site/play.js          token, tilt, shake, sound, haptics and the reveal sequence
-site/toy3d.js         the 3D machine and capsule physics (three.js)
+site/play.js          token, tilt, shake, haptics and the reveal sequence
+site/toy3d.js         the 3D machine, capsule physics and the capsule that rolls loose over the page (three.js)
+site/sound.js         every sound effect, synthesized in the browser (no audio files)
+site/egg.js           the hidden part (spoilers in docs/interaction.md)
 site/qr.js            QR code for in-person invites, loaded on demand
 site/i18n/            wording, one JSON file per language
 site/assets/          poster, social cards, icons (re-render with tools/render-assets.cjs)
 build.mjs             writes public/: per-language pages, bundles, sitemap, robots.txt
 dev.mjs               local server with the same headers and address rules as vercel.json
-tests/                API test (npm test) and browser test
+tests/                API test (npm test), browser test and sound level test
+docs/interaction.md   every state of the machine, what each part does, and the edge cases
 ```
 
 - **Front end:** plain HTML, CSS and JavaScript. [three.js](https://threejs.org) r187 for the machine, bundled with [esbuild](https://esbuild.github.io) and loaded after the page has painted. A still picture stands in until then, and on devices without WebGL.

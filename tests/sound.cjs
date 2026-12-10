@@ -7,7 +7,7 @@ const base = process.env.BASE || 'http://localhost:4173';
   const page = await browser.newPage();
   await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
   const rows = await page.evaluate(async () => {
-    const names = ['tick', 'tap', 'clack', 'click', 'locked', 'coin', 'drop', 'pop', 'jingle'];
+    const names = Object.keys(window.GachaSound.make(new OfflineAudioContext(1, 44100, 44100)));
     const out = [];
     for (const name of names) {
       const ctx = new OfflineAudioContext(1, 44100 * 2, 44100);
@@ -23,7 +23,7 @@ const base = process.env.BASE || 'http://localhost:4173';
   for (const r of rows) {
     const ok = r.peak > 0.03 && r.peak < 0.98 && r.ms > 5 && r.ms < 1300;
     if (!ok) failed++;
-    console.log(`${ok ? 'pass' : 'FAIL'}  ${r.name.padEnd(7)} peak ${r.peak}  lasts ${r.ms} ms`);
+    console.log(`${ok ? 'pass' : 'FAIL'}  ${r.name.padEnd(9)} peak ${r.peak}  lasts ${r.ms} ms`);
   }
   await browser.close();
   console.log(failed ? `\n${failed} sound(s) out of range` : '\nAll sounds in range');

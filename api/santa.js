@@ -453,6 +453,82 @@ const actions = {
   },
 };
 
+// ---------- the note board on the back of the machine ----------
+// One shared picture for the whole site, made of short marker lines. No names, no text, no addresses are kept
+// with a note: only its lines, when it was made, and a fingerprint of the secret that lets its maker change it.
+// It is deliberately small: the newest 60 notes, each with a limited amount of line, and the oldest gives way.
+const WALL = '_wall'; // not a possible party address
+const WALL_NOTES = 60;
+const WALL_LINES = 40;
+const WALL_INK = 6000 * 1.15; // board pixels of line per note (the page allows 6000; a little slack for rounding)
+const BOARD = { w: 372, h: 480 };
+const LINE = /^[0-3][A-Za-z0-9_-]{6,400}$/; // a color digit, then points packed two bytes each as base64url
+function cleanLines(v) {
+  if (!Array.isArray(v) || v.length > WALL_LINES) fail(400, 'bad_note', 'That note is too big.');
+  let ink = 0;
+  for (const line of v) {
+    if (typeof line !== 'string' || !LINE.test(line)) fail(400, 'bad_note', 'That note could not be read.');
+    const pts = Buffer.from(line.slice(1), 'base64url');
+    for (let i = 2; i + 1 < pts.length; i += 2) ink += Math.hypot(((pts[i] - pts[i - 2]) * BOARD.w) / 255, ((pts[i + 1] - pts[i - 1]) * BOARD.h) / 255);
+  }
+  if (ink > WALL_INK) fail(400, 'bad_note', 'That note is too big.');
+  return v;
+}
+async function readWall() {
+  const cur = await readGame(WALL);
+  return cur || { data: { notes: [] }, etag: null };
+}
+async function changeWall(fn) {
+  for (let i = 0; i < 6; i++) {
+    const cur = await readWall();
+    const out = fn(cur.data);
+    try {
+      if (cur.etag === null) await createGame(WALL, cur.data); else await writeGame(WALL, cur.data, cur.etag);
+      return out;
+    } catch (e) {
+      if (!(e instanceof Conflict)) throw e;
+      await new Promise((r) => setTimeout(r, 40 + crypto.randomInt(120)));
+    }
+  }
+  fail(409, 'busy', 'Lots of people at once. Please try again.');
+}
+const wallOff = () => process.env.WALL_OFF === '1';
+async function wallView() {
+  if (wallOff()) return { notes: [], off: true };
+  return { notes: (await readWall()).data.notes.map((n) => ({ id: n.id, s: n.s })) };
+}
+// Leave a note, change your own, or (with no lines) take it down.
+actions.wall = async (b, ctx) => {
+  if (wallOff()) fail(403, 'wall_off', 'The board is closed for now.');
+  slowDown(ctx, 'wall', 12, 10);
+  const lines = cleanLines(b.strokes);
+  const id = typeof b.id === 'string' ? b.id.slice(0, 16) : '';
+  const secret = typeof b.secret === 'string' ? b.secret.slice(0, 64) : '';
+  return changeWall((wall) => {
+    const at = id && secret ? wall.notes.findIndex((n) => n.id === id && n.k === sha(secret)) : -1;
+    if (at >= 0) {
+      if (lines.length) wall.notes[at].s = lines; else wall.notes.splice(at, 1);
+      return lines.length ? { id } : { id: null };
+    }
+    if (!lines.length) return { id: null };
+    slowDown(ctx, 'wall-new', 4, 10);
+    const fresh = { id: slug(8), k: '', at: Date.now(), s: lines };
+    const key = newToken();
+    fresh.k = sha(key);
+    wall.notes.push(fresh);
+    while (wall.notes.length > WALL_NOTES) wall.notes.shift();
+    return { id: fresh.id, secret: key };
+  });
+};
+// The site's owner can take one note down, or wipe the board, with the WALL_KEY.
+actions['wall-clean'] = async (b) => {
+  if (!process.env.WALL_KEY || typeof b.key !== 'string' || !sameSecret(b.key, process.env.WALL_KEY)) fail(403, 'not_owner', 'That needs the board key.');
+  return changeWall((wall) => {
+    wall.notes = typeof b.id === 'string' ? wall.notes.filter((n) => n.id !== b.id) : [];
+    return { left: wall.notes.length };
+  });
+};
+
 async function act(b, ctx) {
   const fn = Object.prototype.hasOwnProperty.call(actions, b.action) ? actions[b.action] : null;
   if (!fn) fail(400, 'bad_action', 'Unknown request.');
@@ -534,6 +610,11 @@ export default async function handler(req, res) {
       const code = req.query && req.query.selftest;
       if (typeof code === 'string' && process.env.SELFTEST_KEY && sameSecret(code, process.env.SELFTEST_KEY)) {
         return res.status(200).json(await selfTest(origin));
+      }
+      if (req.query && req.query.wall) {
+        // Everyone gets the same board, so the network can hand out a copy for a few seconds instead of asking storage each time.
+        res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=20, stale-while-revalidate=120');
+        return res.status(200).json(await wallView());
       }
       return res.status(200).json({ ok: true, service: 'gacha-santa', storage: storageKind(), email: emailEnabled() });
     }
