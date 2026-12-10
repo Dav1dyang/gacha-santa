@@ -31,8 +31,8 @@
   "parties.less": "Show fewer",
   "parties.forget": "Forget in this browser",
   "parties.forget.label": "Forget {title} in this browser",
-  "parties.forget.ask": "Forget {title} in this browser? You'll still be in the party. Save your personal link first. You'll need it to get back in.",
-  "parties.forget.ask.host": "You're an organizer of {title}. Forget it in this browser? The party keeps going. Save your personal link first. You'll need it to run the party from here again.",
+  "parties.forget.ask": "Forget {title} in this browser? You'll still be in the party. Save your personal link so you can get back in. If you lose it, an organizer can make you a new one.",
+  "parties.forget.ask.host": "Forget {title} in this browser? You'll still be an organizer. Save your personal link to get back to the organizer desk. If there's another organizer, they can make you a new link.",
   "parties.forget.yes": "Yes, forget",
   "parties.others": "Your other party|Your {n} other parties",
   "loading": "Warming up the machine…",
@@ -91,7 +91,7 @@
   "wait.guest": "When everyone has joined, {name} draws the names. This page updates by itself.",
   "wait.guest.anon": "When everyone has joined, an organizer draws the names. This page updates by itself.",
   "link.mine": "My personal link",
-  "link.mine.help": "This browser remembers you. Save this link for anywhere else, or in case this browser forgets the party. It is yours alone, so do not share it.",
+  "link.mine.help": "This browser remembers you. Save your personal link so you can get back in if you switch browsers or the party disappears from your list. Keep the link to yourself.",
   "copy": "Copy",
   "copied": "Copied",
   "copy.fail": "Could not copy. Select the link and copy it yourself.",
@@ -122,7 +122,7 @@
   "play.spin.cancel": "Take my token back",
   "play.crack": "Tap the capsule three times to crack it open",
   "play.crack.click": "Click the capsule three times to crack it open",
-  "play.crack.motion": "Shake your phone, or tap the capsule, to crack it open",
+  "play.crack.motion": "Shake your phone or tap the capsule three times to crack it open",
   "play.crack.auto": "Open it for me",
   "play.skip": "Skip the suspense",
   "play.locked": "Locked. Drop your token in first.",
@@ -213,5 +213,5 @@
   "pen.rule": "Everyone who finds the back can see this. Be kind.",
   "pen.dry": "That is all this marker can draw. Undo a line to keep going.",
   "pen.saved": "Your note is on the back, for whoever finds it.",
-  "pen.local": "Could not update the board. Your note is safe in this browser and will be sent again next time."
+  "pen.local": "Couldn't save your note to the board. It's still here, and we'll try again next time."
 }

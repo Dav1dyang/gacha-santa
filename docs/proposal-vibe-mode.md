@@ -26,6 +26,10 @@ with a fireplace, a rocking chair and a tree holds all the gifts of that party, 
 
 - **Never show a match to anyone but its owner.** Who makes for whom stays secret, including in the room,
   unless the organizer has switched on "show who made it", and then only after the reveal date.
+  This switch is the one planned exception to the site's standing rule that a match is only ever shown to its
+  owner: a tag reading "For Ben, from Ana" tells the whole party that Ana drew Ben. It is here because you asked
+  for it, it is off unless the organizer turns it on, it cannot take effect before the reveal date, and the
+  organizer is told in plain words what it shows before they confirm. A capsule party (today's mode) never has it.
 - **Never open a gift early.** The server decides when the date has come, not the clock on a phone.
 - **Never become a place that hosts things.** A gift is a link and a few words. No files, no uploads.
 - **Never fetch a gift link from the server**, for a preview or anything else. People's links are only ever
