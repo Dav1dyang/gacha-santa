@@ -98,7 +98,7 @@ function start(g) {
     } catch {}
   }
   paint();
-  toy.on('face', (side) => { buzz(14); sfx.swivel(); if (side === 'back') loadWall(); else if (drawing) closeDraw(); showPen(); });
+  toy.on('face', (side) => { buzz('turn'); sfx.swivel(); if (side === 'back') loadWall(); else if (drawing) closeDraw(); showPen(); });
 
   // ---------- the marker ----------
   let hasPen = store.get('gs:pen') === 1;
@@ -238,7 +238,7 @@ function start(g) {
   });
   async function spill() {
     coin = { kick() {}, pull() {} }; // holds the place while the token is still inside the machine
-    buzz([20, 30, 20]);
+    buzz('out');
     const at = await toy.spit();
     coin = makeCoin(at.x + scrollX, at.y + scrollY);
   }

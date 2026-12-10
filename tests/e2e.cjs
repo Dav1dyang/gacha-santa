@@ -27,6 +27,8 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   async function main() {
   async function person(label, opts) {
     const ctx = await browser.newContext({ deviceScaleFactor: 1, ...opts });
+    // Write down every buzz the page asks the phone for, so the checks can tell what a hand would have felt.
+    await ctx.addInitScript(() => { window.__buzz = []; Object.defineProperty(Navigator.prototype, 'vibrate', { configurable: true, value(p) { window.__buzz.push([].concat(p).join(',')); return true; } }); });
     const page = await ctx.newPage();
     pages.push([label, page]);
     page.on('pageerror', (e) => problems.push(`${label}: ${e.message}`));
@@ -34,6 +36,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
     return page;
   }
   const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  const felt = (page) => page.evaluate(() => window.__buzz.slice());
   const live = (page) => page.waitForSelector('#machine.live', { timeout: 60000 }); // software rendering in test machines is slow
   const snap = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
   const revealed = async (page) => {
@@ -57,6 +60,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await live(ana);
   check('home page: headline', (await ana.textContent('h1')).includes('Secret Santa generator'));
   check('home page: no sideways scroll (desktop)', await noOverflow(ana));
+  check('home page: the tab keeps the whole title', /Secret Santa.*Gacha Santa/.test(await ana.title()), await ana.title());
   await ana.fill('#main input >> nth=0', 'Friendsmas test');
   await ana.fill('#main input >> nth=1', 'Ana');
   await ana.click('#main form .btn');
@@ -65,6 +69,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   check('party gets a friendly address', /^[a-z]+-[a-z]+-[a-z]+-\d\d$/.test(slug), slug);
   const invite = await ana.inputValue('#host-invite input');
   check('invite link uses that address', invite === `${base}/${slug}`, invite);
+  check('the tab names the party', (await ana.title()).includes('Friendsmas test'), await ana.title());
   check('party page asks search engines to stay out', (await ana.locator('meta[name=robots]').getAttribute('content')) === 'noindex');
   check('how-it-works is hidden on a party page', await ana.locator('#about').isHidden());
   await snap(ana, 'e2e-host-waiting');
@@ -126,6 +131,14 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await ben.reload({ waitUntil: 'networkidle' });
   await live(ben);
   await ben.waitForSelector('#main .token');
+  // his home page lists the party and says his capsule is waiting
+  const benHome = await ben.context().newPage();
+  await benHome.goto(base + '/', { waitUntil: 'networkidle' });
+  await benHome.waitForSelector('#parties li.ready');
+  check('the home page lists his party and says his capsule is waiting', (await benHome.textContent('#parties li.ready')).includes('Friendsmas test') && (await benHome.textContent('#parties li.ready')).includes('capsule is waiting'));
+  check('with one party there is no link to others', await ben.locator('#others').isHidden());
+  await benHome.close();
+  await ben.bringToFront(); // the party page went to the background while the other tab was open, and a background machine stands still
   const dial = (await ben.evaluate(() => window.Gacha.points())).dial;
   const hint = ben.waitForSelector('.toast', { state: 'attached' }).then((n) => n.textContent());
   await ben.mouse.move(dial.x + 12, dial.y);
@@ -165,6 +178,8 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await ben.waitForTimeout(700);
   await tapCapsule(ben);
   const benGot = await revealed(ben);
+  const benFelt = await felt(ben);
+  check('phone: the ratchet ticks and the capsule opening are felt', benFelt.includes('6') && benFelt.includes('40,60,90'), benFelt.join(' '));
   await snap(ben, 'e2e-phone-reveal');
   await ben.click('#stage-done');
   check('phone friend sees one name', ['Ana', '小西'].includes(benGot), benGot);
@@ -232,6 +247,110 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   pages.pop();
   const usParty = await (await ana.request.get(`${base}/${slug}`)).text();
   check('everywhere else the first page is English', usParty.includes('<html lang="en"') && (await (await ana.request.get(base + '/', { maxRedirects: 0 })).status()) === 200);
+
+  // ---------- the parties a device has joined ----------
+  // A browser from before the list existed holds only a key per party and a note of the last one it opened.
+  const dee = await person('Dee', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await dee.goto(base + '/', { waitUntil: 'networkidle' });
+  check('a new visitor sees no list', await dee.locator('#parties').isHidden());
+  const made = await dee.evaluate(async () => {
+    const post = (b) => fetch('/api/santa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
+    const ids = [];
+    for (const title of ['Old one', 'Old two', 'Old three', 'Old four with a rather long party name', 'Gone']) {
+      const o = await post({ action: 'create', title, name: 'Dee' });
+      localStorage.setItem('gs:' + o.party.id, JSON.stringify({ pid: o.pid, token: o.token }));
+      if (title === 'Gone') await post({ action: 'destroy', p: o.party.id, pid: o.pid, token: o.token });
+      ids.push(o.party.id);
+    }
+    localStorage.setItem('gs:last', JSON.stringify({ id: ids[0], title: 'Old one' }));
+    return ids;
+  });
+  const keys = () => dee.evaluate((ids) => ids.filter((id) => localStorage.getItem('gs:' + id)).length, made);
+  await dee.reload({ waitUntil: 'networkidle' });
+  await dee.waitForFunction(() => { const more = document.querySelector('#parties > .link'); return more && more.textContent.includes('4'); });
+  check('the page never buzzes before it is touched', (await felt(dee)).length === 0);
+  check('parties joined before the list existed show up, three at a time', (await dee.locator('#parties li').count()) === 3 && (await dee.textContent('#parties')).includes('Old one'));
+  check('a party that was deleted drops off, and its key with it', (await keys()) === 4 && !(await dee.textContent('#parties')).includes('Gone'));
+  check('the old note of the last party is folded into the list', await dee.evaluate(() => localStorage.getItem('gs:last') === null));
+  await dee.click('#parties > .link');
+  check('"Show all" shows the rest', (await dee.locator('#parties li').count()) === 4);
+  check('phone: a press on the page is felt as one small tap', (await felt(dee)).join(' ') === '8', (await felt(dee)).join(' '));
+  check('phone: no sideways scroll with a long party name in the list', await noOverflow(dee));
+  await snap(dee, 'e2e-parties');
+  // forgetting takes two steps
+  await dee.click('#parties li >> nth=0 >> .forget');
+  check('forgetting asks first, and says the personal link is the only way back', (await keys()) === 4 && (await dee.textContent('#parties .asking')).includes('personal link'));
+  await dee.click('#parties .asking .link');
+  check('cancel keeps the party', (await keys()) === 4 && (await dee.locator('#parties .asking').count()) === 0);
+  await dee.click('#parties li >> nth=0 >> .forget');
+  await dee.click('#parties .asking .btn');
+  check('"Yes, forget" removes the party and its key from this device', (await keys()) === 3 && (await dee.locator('#parties li').count()) === 3);
+  check('phone: letting a party go is felt', (await felt(dee)).includes('24,50,12'), (await felt(dee)).join(' '));
+  // a buzz in progress only gives way to a bigger one, so a button never cuts the reveal short
+  const order = await dee.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(250);
+    window.__buzz.length = 0;
+    window.Gacha.buzz('reveal'); window.Gacha.buzz('tap');
+    await wait(250);
+    window.Gacha.buzz('tap'); window.Gacha.buzz('reveal');
+    return window.__buzz.join(' ');
+  });
+  check('phone: a small buzz never cuts a big one short', order === '40,60,90 8 40,60,90', order);
+  // a refused request is not proof that a party is gone
+  await dee.route('**/api/santa', (route) => route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":{"code":"slow_down"}}' }));
+  await dee.reload({ waitUntil: 'networkidle' });
+  await dee.waitForTimeout(600);
+  check('a refused or failed check never forgets a party', (await keys()) === 3 && (await dee.locator('#parties li').count()) === 3);
+  // A page nobody has touched cannot buzz at all, so touch it first, then let the same check fail once more.
+  await dee.click('h1');
+  await dee.evaluate(() => { window.__buzz.length = 0; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
+  await dee.waitForTimeout(600);
+  check('phone: trouble in the background is not felt', (await felt(dee)).length === 0 && (await keys()) === 3, (await felt(dee)).join(' '));
+  // but a refusal of something the person just asked for is
+  await dee.fill('#main input >> nth=0', 'No luck');
+  await dee.fill('#main input >> nth=1', 'Dee');
+  await dee.click('#main form .btn');
+  await dee.waitForSelector('#main .note.bad');
+  check('phone: a refused request is felt as a double knock', (await felt(dee)).includes('18,40,18'), (await felt(dee)).join(' '));
+  await dee.unroute('**/api/santa');
+  // a party page has one quiet link to the others
+  await dee.click('#parties li >> nth=0 >> a');
+  await dee.waitForSelector('#others a');
+  check('a party page links to the other parties on this device', (await dee.textContent('#others')).includes('2 other parties') && await dee.locator('#parties').isHidden());
+  await dee.click('#others a');
+  await dee.waitForSelector('#parties li');
+  check('and that link leads back to the list', new URL(dee.url()).pathname === '/' && (await dee.locator('#parties li').count()) === 3);
+  // news from the server is seen and heard, never felt: a friend joining does not buzz this phone
+  await dee.click('#parties li >> nth=0 >> a');
+  await dee.waitForSelector('#roster .tag');
+  await dee.click('#roster .tag');
+  const oneTap = (await felt(dee)).join(' ');
+  const here = await dee.evaluate(() => location.pathname.slice(1) || new URLSearchParams(location.search).get('p'));
+  await dee.request.post(base + '/api/santa', { data: { action: 'join', p: here, name: 'Eve', wish: '', email: '' } });
+  await dee.waitForFunction(() => document.querySelectorAll('#roster .tag').length === 2, null, { timeout: 20000 });
+  check('phone: a friend joining is not felt on this phone', oneTap === '8' && (await felt(dee)).join(' ') === oneTap, `${oneTap} | ${(await felt(dee)).join(' ')}`);
+  // "Forget in this browser" means every tab: a party page left open elsewhere lets go of its key too
+  const deeHome = await dee.context().newPage();
+  await deeHome.goto(base + '/', { waitUntil: 'networkidle' });
+  await deeHome.waitForSelector(`#parties li[data-id="${here}"] .forget`);
+  await deeHome.click(`#parties li[data-id="${here}"] .forget`);
+  await deeHome.click('#parties .asking .btn');
+  await deeHome.close();
+  await dee.bringToFront();
+  await dee.waitForFunction(() => document.querySelector('#roster .tag') && !document.querySelector('#roster .tag.me'), null, { timeout: 20000 });
+  check('forgetting a party in one tab closes it in the others', await dee.evaluate((id) => !localStorage.getItem('gs:' + id), here));
+
+  // an old or mistyped personal link is only tried: it never costs this browser the key that works
+  const anaParty = new URL(ana.url()).pathname.slice(1) || new URL(ana.url()).searchParams.get('p');
+  const anaKey = () => ana.evaluate((id) => localStorage.getItem('gs:' + id), anaParty);
+  const goodKey = await anaKey();
+  const stale = await ana.context().newPage();
+  await stale.goto(ana.url().split('#')[0] + '#k=pzzzz.nope', { waitUntil: 'networkidle' });
+  await stale.waitForSelector('#roster .tag.me', { timeout: 20000 });
+  check('a bad personal link does not replace the key that works', goodKey && (await anaKey()) === goodKey && !stale.url().includes('#k='));
+  await stale.close();
+  await ana.bringToFront();
 
   // ---------- deleting ----------
   await ana.click('#host details >> nth=0 >> summary');

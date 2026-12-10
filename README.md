@@ -9,7 +9,7 @@ A free Secret Santa generator with a 3D capsule machine. Friends drop their name
 - No accounts, no app, no email needed. A party is a link.
 - Works for a group chat spread across cities and for a room full of people (the organizer can show a QR code).
 - English and Traditional Chinese, switchable in place. Adding a language is two small files.
-- Phone extras: tilt to roll the capsules, shake or twist to turn the crank, taps and haptics on the small parts.
+- Phone extras: tilt to roll the capsules, shake or twist to turn the crank, and on Android a small buzz for every button, machine part and outcome.
 - One static page, one serverless function, one JSON file per party. No framework, no database server.
 
 ## How a party works
@@ -28,6 +28,7 @@ Organizer extras, all on the organizer desk: budget and exchange day, co-organiz
 |---|---|
 | The party address (`adjective-noun-noun-NN`) | About 45 million combinations. It only lets someone see the list of names and join **before** the draw. It never reveals a match. |
 | Who you are | A long random key made when you join, kept in your browser and in your personal link (`...#k=...`). The server stores only its SHA-256 hash. The key sits after the `#`, so browsers do not send it in requests or referrers. |
+| Your parties | The home page lists the parties this browser has joined, with a way back to each. The list is made from the keys already in the browser and is kept nowhere else. "Forget in this browser" removes a party's key from the browser. After that, only your personal link opens it. |
 | Who drew whom | Sent only to the person it belongs to, after their key checks out. Organizers see who has opened their capsule, not what was inside. |
 | The one exception | An organizer can make a new personal link for someone who is locked out. Whoever opens that link sees that person's match, and the old link stops working. The page says so at the moment it happens. |
 | Stored data | Party name, optional budget and date, names, optional gift hints. No tracking, no ads, no analytics. |

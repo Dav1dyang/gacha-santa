@@ -11,11 +11,13 @@
    - Capsules are six pastel hues spaced around the wheel at similar lightness and strength, so none shouts.
    - Butter is the one highlight (token, card, glow). On the page, mint and periwinkle only ever mean "done"
      and "focus"; on the machine mint is the red's opposite, used for three small parts.
+   - Things that must be found stand 3:1 against what they sit on: the edge of a text box (--edge) and the
+     keyboard focus ring (--focus). Softer lines (--line) are only ever decoration.
    Roughly 60% ground, 30% paper and ink, 10% red. */
 :root{
   --snow:#E7EAFC; --snow-2:#FFF1DE; --dot:rgba(41,32,77,.075); --paper:#FFFDF9; --ink:#29204D; --soft:#5A5480; --line:#DAD8EE;
   --cherry:#CC323E; --cherry-hi:#EF6567; --cherry-lo:#AF2934; --cherry-text:#C22F3B;
-  --butter:#FAD86F; --pine:#176E4A; --sky:#80BDFB; --focus:#7F99EF;
+  --butter:#FAD86F; --pine:#176E4A; --sky:#80BDFB; --focus:#5B76E2; --edge:#8A85B6; --desk-edge:#A68433;
   --desk:#FFF6D9; --desk-line:#EFD489; --field:#F7F6FD; --shade:rgba(41,32,77,.18);
   --shadow:0 14px 30px -18px rgba(64,44,120,.45);
   --display:'Fredoka',ui-rounded,'Hiragino Maru Gothic ProN','PingFang TC','Noto Sans TC',system-ui,sans-serif;
@@ -29,7 +31,7 @@
 @media (prefers-color-scheme:dark){
   :root{
     --snow:#16112B; --snow-2:#2A1B38; --dot:rgba(237,237,252,.06); --paper:#2A2347; --ink:#EDEDFC; --soft:#B3AFD3; --line:#40386B;
-    --cherry:#CC323E; --cherry-hi:#EF6567; --cherry-lo:#8F1F2B; --cherry-text:#FB817F; --pine:#80DAAC;
+    --cherry:#CC323E; --cherry-hi:#EF6567; --cherry-lo:#8F1F2B; --cherry-text:#FB817F; --pine:#80DAAC; --focus:#7F99EF; --edge:#7A73AB; --desk-edge:#8F7D52;
     --desk:#352C46; --desk-line:#5E5136; --field:rgba(22,17,43,.5); --shade:rgba(255,255,255,.22);
     --shadow:0 14px 30px -16px rgba(0,0,0,.8);
     color-scheme:dark;
@@ -59,9 +61,13 @@ a{color:inherit}
 .mark{display:flex; align-items:center; gap:.5rem; font-weight:600; font-size:1.15rem; color:var(--cherry-text); text-decoration:none}
 .mark i{width:1.1rem; height:1.1rem; border-radius:50%; background:linear-gradient(#EEF1FF 50%,var(--cherry-hi) 50%); box-shadow:0 0 0 1.5px var(--shade)}
 .tools{display:flex; align-items:center; gap:.15rem}
-.tools a{font-weight:800; font-size:.9rem; text-decoration:none; color:var(--soft); padding:.35rem .6rem; border-radius:99px}
+.tools a{font-weight:800; font-size:.9rem; text-decoration:none; color:var(--soft); padding:.35rem .6rem; border-radius:99px; position:relative}
+/* Small controls keep their look but answer a thumb: an unseen pad brings each up to about 44px tall. */
+.tools a::after,.link::after,.btn.small::after{content:''; position:absolute; inset:-.35rem 0}
+.link::after{inset:-.5rem -.25rem}
+.btn.small::after{inset:-.25rem 0} /* small buttons can sit on wrapped lines half a rem apart: their pads meet, never overlap */
 .tools a[aria-current='true']{background:var(--paper); color:var(--ink); box-shadow:0 0 0 1.5px var(--line)}
-.sound{display:grid; place-items:center; width:2.4rem; height:2.4rem; margin-left:.3rem; border:0; border-radius:50%; background:none; color:var(--soft); cursor:pointer}
+.sound{display:grid; place-items:center; width:2.75rem; height:2.75rem; margin-left:.3rem; border:0; border-radius:50%; background:none; color:var(--soft); cursor:pointer}
 .sound .mute{display:none}
 .sound[aria-pressed='false'] .waves{display:none}
 .sound[aria-pressed='false'] .mute{display:inline}
@@ -112,15 +118,39 @@ a{color:inherit}
 .qr canvas{width:min(100%,15rem); height:auto; aspect-ratio:1; border-radius:1rem; border:1.5px solid var(--desk-line); image-rendering:pixelated}
 .qr small{color:var(--soft); font-size:.84rem}
 
+/* ---------- the parties this device has joined (home page only) ---------- */
+/* Paper rows on the plain ground, like the names in "who is in". Each wears a capsule in its own color.
+   The one whose capsule is waiting gets the butter surface and a beckoning ring, and says so in words. */
+.parties{display:grid; gap:.7rem; min-width:0; scroll-margin-top:1rem}
+.parties h2{font-size:1.15rem; padding-inline:.3rem}
+.parties ul{display:grid; gap:.55rem; list-style:none; margin:0; padding:0}
+.parties li{display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; min-width:0; background:var(--paper); border:1.5px solid var(--line); border-radius:1.2rem}
+.parties li>a{display:flex; align-items:center; gap:.8rem; min-width:0; padding:.85rem .2rem .85rem 1rem; border-radius:1.2rem; text-decoration:none}
+.parties li i{flex:none; position:relative; width:1.5rem; height:1.5rem; border-radius:50%; background:linear-gradient(#EEF1FF 50%,var(--c) 50%); box-shadow:0 0 0 1.5px var(--shade)}
+.parties li span{display:grid; gap:.1rem; min-width:0}
+.parties li b{font:600 1.05rem/1.25 var(--display); overflow-wrap:anywhere}
+.parties li small{font-size:.88rem; font-weight:700; color:var(--soft)}
+.parties li .note{min-width:0; overflow-wrap:anywhere}
+.parties li.ready{background:var(--desk); border-color:var(--desk-line)}
+.parties li.ready small{font-weight:800; color:var(--ink)}
+.parties li.ready i::after{content:''; position:absolute; inset:-5px; border-radius:50%; border:2.5px solid var(--butter); opacity:0; animation:beckon 1.7s ease-out infinite; pointer-events:none}
+.parties li.done i{background:var(--pine)}
+.parties li.done i::after{content:''; position:absolute; left:.5rem; top:.26rem; width:.34rem; height:.66rem; border:solid var(--paper); border-width:0 2.5px 2.5px 0; transform:rotate(40deg)}
+.parties li>.row{grid-column:1/-1; padding:0 1rem .95rem}
+.parties>.link{justify-self:center}
+.forget{display:grid; place-items:center; width:2.75rem; height:2.75rem; margin-right:.3rem; padding:0; border:0; border-radius:50%; background:none; color:var(--soft); font:500 1.5rem/1 var(--body); cursor:pointer}
+.forget:hover{color:var(--ink); background:var(--field)}
+.others{text-align:center}
+
 /* ---------- forms ---------- */
 form{display:grid; gap:.8rem}
 .field{display:grid; gap:.3rem; min-width:0}
 .field label{font-weight:800; font-size:.92rem}
 .field label span{font-weight:500; color:var(--soft)}
 .field small{color:var(--soft); font-size:.84rem; line-height:1.4}
-input{font:700 1rem var(--body); color:var(--ink); background:var(--field); border:1.5px solid var(--line); border-radius:.9rem; padding:.72rem .9rem; width:100%; min-width:0; appearance:none}
-.desk input{background:var(--paper); border-color:var(--desk-line)}
-input::placeholder{color:var(--soft); opacity:.6; font-weight:500}
+input{font:700 1rem var(--body); color:var(--ink); background:var(--field); border:1.5px solid var(--edge); border-radius:.9rem; padding:.72rem .9rem; width:100%; min-width:0; appearance:none}
+.desk input{background:var(--paper); border-color:var(--desk-edge)}
+input::placeholder{color:var(--soft); opacity:.85; font-weight:500}
 input[readonly]{font-weight:500; font-size:.86rem; color:var(--soft)}
 .btn{font-weight:600; font-size:1.08rem; line-height:1.1; border:0; border-radius:99px; padding:.95rem 1.4rem; cursor:pointer; width:100%;
   background:var(--cherry); color:#fff; box-shadow:0 4px 0 var(--cherry-lo); transition:transform .08s,box-shadow .08s}
@@ -129,9 +159,9 @@ input[readonly]{font-weight:500; font-size:.86rem; color:var(--soft)}
 .btn.big{font-size:1.25rem; padding:1.1rem 1.4rem}
 .btn.quiet{background:var(--paper); color:var(--ink); border:1.5px solid var(--line); box-shadow:0 3px 0 var(--line)}
 .desk .btn.quiet{border-color:var(--desk-line); box-shadow:0 3px 0 var(--desk-line)}
-.btn.small{font-size:.92rem; padding:.55rem .95rem; width:auto}
+.btn.small{font-size:.92rem; padding:.55rem .95rem; width:auto; position:relative}
 .btn.small.go{box-shadow:0 3px 0 var(--cherry-lo)}
-.link{font:700 .92rem var(--body); color:var(--soft); background:none; border:0; padding:.25rem; text-decoration:underline; text-underline-offset:3px; cursor:pointer; text-align:center}
+.link{font:700 .92rem var(--body); color:var(--soft); background:none; border:0; padding:.25rem; text-decoration:underline; text-underline-offset:3px; cursor:pointer; text-align:center; position:relative}
 .row{display:flex; gap:.5rem; align-items:center; min-width:0}
 .row input{flex:1}
 .row.flow-wrap{flex-wrap:wrap}
@@ -242,16 +272,19 @@ details>div{display:grid; gap:.8rem; padding-top:.8rem}
 .steps li:nth-child(3)::before{background:linear-gradient(#EEF1FF 50%,var(--cherry-hi) 50%)}
 .steps p,.faq p{color:var(--soft); max-width:36rem}
 .faq{display:grid; column-gap:3rem}
-.faq details{padding-block:.9rem}
+.faq details{padding-block:0}
+.faq details>summary{padding-block:.9rem} /* the whole row opens the answer, not only the line of text */
 .faq details:first-child{border-top:0}
-.faq details>p{padding-top:.5rem; padding-left:1.4rem}
+.faq details>p{margin-top:-.4rem; padding-bottom:.9rem; padding-left:1.4rem}
 @media (min-width:58rem){
   .steps{grid-template-columns:repeat(3,1fr); gap:2.5rem}
   .faq{grid-template-columns:1fr 1fr}
   .faq details:nth-child(2){border-top:0}
 }
 .foot{text-align:center; font-size:.86rem; color:var(--soft); display:grid; gap:.3rem; padding:1.5rem 16px calc(2rem + env(safe-area-inset-bottom,0px))}
-.toast{position:fixed; left:50%; bottom:max(1.2rem,env(safe-area-inset-bottom,0px)); transform:translateX(-50%); z-index:60; background:var(--ink); color:var(--snow); font-weight:800; font-size:.9rem; padding:.55rem 1rem; border-radius:99px; animation:fade .2s both}
+.toast{position:fixed; left:0; right:0; margin-inline:auto; width:fit-content; max-width:calc(100% - 2rem); text-align:center; bottom:max(1.2rem,env(safe-area-inset-bottom,0px)); z-index:60; background:var(--ink); color:var(--snow); font-weight:800; font-size:.9rem; padding:.55rem 1rem; border-radius:1.4rem; animation:fade .2s both; pointer-events:none} /* a passing note, never a control: taps go through to whatever it covers */
+/* On a phone the bottom of the screen is where the token, the tilt switch and your thumbs are, so notes pass by at the top instead. */
+@media (max-width:57.99rem){ .toast{bottom:auto; top:max(.8rem,env(safe-area-inset-top,0px))} }
 /* ---------- the tilt button: a little phone with a ball rolling inside shows what it is for ---------- */
 .tilt{display:flex; align-items:center; gap:.7rem; max-width:min(100%,21rem); padding:.5rem 1.1rem .5rem .8rem; border-radius:99px; border:1.5px solid var(--line); background:var(--paper); color:var(--ink);
   box-shadow:0 3px 0 var(--line); font:inherit; text-align:left; cursor:pointer; transition:transform .08s,box-shadow .08s}

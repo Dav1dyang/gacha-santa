@@ -9,7 +9,6 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const touchy = matchMedia('(pointer: coarse)').matches;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const buzz = (pattern) => { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch {} };
 const frame = $('#machine');
 // One row under the machine for the small things that come and go: the tilt button, and the marker for those who have it.
 const tray = document.createElement('div');
@@ -17,6 +16,47 @@ tray.className = 'tray';
 frame.after(tray);
 const canvas = $('#toy');
 const stage = $('#stage');
+
+// ---------- phone buzz ----------
+// One small vocabulary for the whole page, so a button and the machine feel like parts of the same toy.
+// Lengths are in milliseconds; a list is buzz, pause, buzz. Android browsers buzz. iPhones do not offer this
+// to web pages and computers ignore it, so nothing here may ever be the only sign that something happened.
+const FEEL = {
+  glass: 5, // a fingernail on the window
+  tick: 6, // one tooth of the ratchet
+  tap: 8, // a button, a poke, a name
+  knock: 10, // knuckles on the body
+  press: 12, // the big capsule giving a little
+  turn: 14, // the machine swinging round
+  coin: 18, // the token going in
+  thud: 30, // a capsule landing
+  yes: [10, 40, 10], // it worked
+  no: [18, 40, 18], // it did not: the handle is locked, or the request was refused
+  gone: [24, 50, 12], // something was let go: left, removed, forgotten
+  out: [20, 30, 20], // the machine hands something back
+  draw: [12, 34, 12, 34, 12, 70, 36], // names are drawn: three teeth of the ratchet, then the drop
+  reveal: [40, 60, 90], // the capsule opens
+};
+// A new buzz cancels the one that is playing. So a buzz in progress only gives way to a longer one:
+// a button tick never cuts the reveal short. Only ever called from something the person just did.
+let buzzEnds = 0;
+let buzzSize = 0;
+let touched = false;
+['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, (e) => { if (e.isTrusted) touched = true; }, { capture: true, passive: true }));
+function buzz(name) {
+  const pattern = FEEL[name];
+  if (!pattern || !navigator.vibrate) return;
+  // Browsers refuse to buzz before the first tap, and say so in the console. Do not ask. A browser that cannot
+  // say whether it has been touched is taken at its first real press instead.
+  const seen = navigator.userActivation;
+  if (seen ? !seen.hasBeenActive : !touched) return;
+  const size = Array.isArray(pattern) ? pattern.reduce((a, b) => a + b, 0) : pattern;
+  const now = performance.now();
+  if (now < buzzEnds && size <= buzzSize) return;
+  buzzEnds = now + size;
+  buzzSize = size;
+  try { navigator.vibrate(pattern); } catch {}
+}
 
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -58,8 +98,12 @@ if (soundBtn) {
   });
 }
 showSound();
-// Every button on the page gives a soft press.
-document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.btn')) sfx.press(); }, true);
+// Everything on the page that looks pressable answers the finger: a soft press to hear, a small one to feel.
+document.addEventListener('click', (e) => {
+  if (!e.target.closest) return;
+  if (e.target.closest('button, summary, a.btn, a.link, .tools a, .parties li > a')) buzz('tap');
+  if (e.target.closest('.btn')) sfx.press();
+}, true);
 
 // ---------- the 3D machine, loaded after the page has painted ----------
 // Until it arrives, and on devices without WebGL, a still picture of the machine stands in
@@ -89,23 +133,23 @@ async function loadToy() {
     toy.setCount(shown, false, away);
     toy.setMode(waiting ? 'locked' : 'free');
     toy.on('turn', (gain) => { if (onTurn) onTurn(gain); });
-    toy.on('detent', () => { buzz(6); sfx.tick(); });
-    toy.on('poke', () => { buzz(8); sfx.tap(); });
-    toy.on('coin', () => { buzz(18); sfx.coin(); });
+    toy.on('detent', () => { buzz('tick'); sfx.tick(); });
+    toy.on('poke', () => { buzz('tap'); sfx.tap(); });
+    toy.on('coin', () => { buzz('coin'); sfx.coin(); });
     toy.on('clack', (strength) => sfx.clack(strength));
-    toy.on('thud', () => { buzz(30); sfx.drop(); }); // the capsule lands in the doorway
-    toy.on('glass', () => { buzz(5); sfx.glass(); });
-    toy.on('body', () => { buzz(10); sfx.knock(); });
+    toy.on('thud', () => { buzz('thud'); sfx.drop(); }); // the capsule lands in the doorway
+    toy.on('glass', () => { buzz('glass'); sfx.glass(); });
+    toy.on('body', () => { buzz('knock'); sfx.knock(); });
     // A locked handle only rattles: remind them where the token goes.
-    toy.on('locked', () => { buzz([18, 40, 18]); sfx.locked(); if (onLocked) onLocked(); });
+    toy.on('locked', () => { buzz('no'); sfx.locked(); if (onLocked) onLocked(); });
     // The small parts answer a tap. Tapping the slot while a token is waiting drops it in.
     toy.on('fidget', (part) => {
-      buzz(8);
+      buzz('tap');
       if (part === 'slot' && token && !busy) return token.go(false);
       if (part === 'return' && cancelTurn) return cancelTurn(); // the return button really does return the token
       sfx[{ hat: 'jingle', door: 'flap', return: 'spring', lock: 'latch', lamp: 'beep', sticker: 'flick' }[part] || 'click']();
     });
-    toy.on('face', () => { buzz(14); sfx.swivel(); });
+    toy.on('face', () => { buzz('turn'); sfx.swivel(); });
     frame.classList.add('live');
     // Drawing 3D competes with everything else a phone is doing. The machine holds still while someone types,
     // while the page is scrolling, and whenever it is off screen or the tab is in the background.
@@ -152,7 +196,7 @@ function setCount(count, animate, gone = []) {
 function hop(i) {
   if (toy) toy.hop(i);
   sfx.tap();
-  buzz(8);
+  buzz('tap');
 }
 
 // ---------- phone motion ----------
@@ -244,7 +288,7 @@ function offerTilt() {
     chip.onclick = async () => {
       let ok = false;
       try { ok = (await DM.requestPermission()) === 'granted'; } catch {}
-      if (ok) { chipSays('tilt.on', 2800); startTilt(); sfx.chime(); buzz([10, 40, 10]); if (toy) toy.jostle(0.8); } else chipSays('tilt.off', 4200);
+      if (ok) { chipSays('tilt.on', 2800); startTilt(); sfx.chime(); buzz('yes'); if (toy) toy.jostle(0.8); } else chipSays('tilt.off', 4200);
     };
     tray.prepend(chip);
   }
@@ -392,7 +436,7 @@ function solids(whole) {
 // Whatever it hits gives a little.
 function bump(node, power, voice = 'tap') {
   sfx[voice](power);
-  buzz(6);
+  buzz('tick');
   if (node && node.animate) node.animate([{ transform: 'translateY(0)' }, { transform: `translateY(${2 + power * 5}px)` }, { transform: 'translateY(0)' }], { duration: 240, easing: 'ease-out' });
 }
 
@@ -524,7 +568,7 @@ async function play({ name, wish, color, index = -1, viaDrag, onOpen, egg = fals
     }
     // Their capsule slips out of the pile, rattles down inside and rolls out through the door.
     if (toy) await Promise.race([toy.drop(color, egg, index), wait(3200)]);
-    else { buzz(30); sfx.drop(); }
+    else { buzz('thud'); sfx.drop(); }
     await wait(toy ? 260 : 300);
     // The capsule tumbles out of the machine and onto the page, bouncing off whatever it meets.
     const ball = toy && !skipped ? getLoose() : null;
@@ -558,7 +602,7 @@ async function play({ name, wish, color, index = -1, viaDrag, onOpen, egg = fals
       cap.style.cursor = 'pointer';
       await meter((p) => { if (live()) ball.swell(p); else cap.style.scale = String(1 + p * 0.12); }, (add) => {
         const tap = (e) => {
-          buzz(12);
+          buzz('press');
           sfx.tap();
           const box = cap.getBoundingClientRect();
           if (live()) ball.rock(1, e.clientX < box.left + box.width / 2 ? 1 : -1);
@@ -580,7 +624,7 @@ async function play({ name, wish, color, index = -1, viaDrag, onOpen, egg = fals
     } else {
       await wait(1950);
     }
-    buzz([40, 60, 90]);
+    buzz('reveal');
     if (!skipped) sfx[egg ? 'sparkle' : 'pop']();
     if (live() && !skipped) await ball.open(); else { cap.classList.add('open'); await wait(skipped ? 0 : 380); }
     if (ball) { ball.hide(); cap.hidden = true; }
@@ -634,6 +678,7 @@ window.Gacha = {
   setCount,
   hop,
   play,
+  buzz,
   colors: COLORS,
   isBusy: () => busy,
   makeToken,

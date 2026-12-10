@@ -35,29 +35,64 @@ Rules that hold across all of them:
 
 | Part | Touch | What you see | What you hear | Phone buzz |
 |---|---|---|---|---|
-| Handle, free or open | Drag round | Turns with the finger; capsules get stirred every eighth of a turn | Ratchet tick per tooth | Short tick |
-| Handle, free or open | Tap | Flicks half a turn and eases to a stop; quick taps add up. Four taps drop the capsule | Ratchet ticks | Short ticks |
-| Handle, locked | Drag | Gives a little, stiffens, stops; machine rocks; hint appears; your token wiggles | Two dull thuds | Double |
-| Coin slot | Tap | Lamp blinks; if your token is waiting, it goes in | Click | Short |
-| Token (yours, gold) | Tap, or drag onto the machine | Flies to the slot edge-on, slips in, lamp turns green | Whoosh, then a coin ring and rattle | Medium |
-| Coin return (mint button) | Tap | Presses in. With a token in and the handle not yet turned: token comes back out | Spring | Short |
-| Window | Tap | Capsules under the finger jump, the rest shiver, machine rocks a hair | Fingernail on glass | Tiny |
-| Body | Tap | Machine rocks on its feet, capsules jostle | Knuckles on hollow plastic | Short |
-| Body or window | Drag sideways | The whole machine turns with the finger | Low drag, two feet landing | Short |
-| Capsule door | Tap | Swings open and claps shut | Flap, clap | Short |
-| Santa hat | Tap | Wobbles | Jingle bell | Short |
-| Lock button on the cap | Tap | Twists | Latch | Short |
-| Lamp (free state) | Tap | Blinks amber three times | Two beeps | Short |
-| "1 turn each" sticker | Tap | Wiggles | Flick | Short |
-| A name in the list | Tap | That person's capsule hops | Tap | Short |
+| Handle, free or open | Drag round | Turns with the finger; capsules get stirred every eighth of a turn | Ratchet tick per tooth | `tick` per tooth |
+| Handle, free or open | Tap | Flicks half a turn and eases to a stop; quick taps add up. Four taps drop the capsule | Ratchet ticks | `tick` per tooth |
+| Handle, locked | Drag | Gives a little, stiffens, stops; machine rocks; hint appears; your token wiggles | Two dull thuds | `no` |
+| Coin slot | Tap | Lamp blinks; if your token is waiting, it goes in | Click | `tap` |
+| Token (yours, gold) | Tap, or drag onto the machine | Flies to the slot edge-on, slips in, lamp turns green | Whoosh, then a coin ring and rattle | `coin` |
+| Coin return (mint button) | Tap | Presses in. With a token in and the handle not yet turned: token comes back out | Spring | `tap` |
+| Window | Tap | Capsules under the finger jump, the rest shiver, machine rocks a hair | Fingernail on glass | `glass` |
+| Body | Tap | Machine rocks on its feet, capsules jostle | Knuckles on hollow plastic | `knock` |
+| Body or window | Drag sideways | The whole machine turns with the finger | Low drag, two feet landing | `turn` |
+| Capsule door | Tap | Swings open and claps shut | Flap, clap | `tap` |
+| Santa hat | Tap | Wobbles | Jingle bell | `tap` |
+| Lock button on the cap | Tap | Twists | Latch | `tap` |
+| Lamp (free state) | Tap | Blinks amber three times | Two beeps | `tap` |
+| "1 turn each" sticker | Tap | Wiggles | Flick | `tap` |
+| A name in the list | Tap | That person's capsule hops | Tap | `tap` |
 | Capsules knocking | (physics) | They collide | Clack, louder for harder hits | None |
-| Loose capsule | (physics) | Bounces off cards, names and buttons, which dip when hit | Tap per bounce | Tiny |
-| Big capsule | Tap | Rocks away from the finger and swells | Tap | Medium |
-| Capsule opens | | Clear half flies off, colored half drops, paper jumps up, confetti | Pop and four rising bells | Long pattern |
-| Any page button | Press | Sinks 3 px | Soft press | None |
+| Loose capsule | (physics) | Bounces off cards, names and buttons, which dip when hit | Tap per bounce | `tick` |
+| Big capsule | Tap | Rocks away from the finger and swells | Tap | `press` |
+| Capsule opens | | Clear half flies off, colored half drops, paper jumps up, confetti | Pop and four rising bells | `reveal` |
+| Any page button | Press | Sinks 3 px | Soft press | `tap` |
 
 Sound is synthesized, starts only after the first tap (browsers require it), and the speaker button in the
 header turns it off for good on that device.
+
+### Phone buzz
+
+Every buzz has a name, and the names live in one table at the top of `site/play.js`. The page and the machine
+use the same ones, so a button and the handle feel like parts of the same toy.
+
+| Name | Milliseconds | Feels like | Used for |
+|---|---|---|---|
+| `glass` | 5 | A fingernail | The window |
+| `tick` | 6 | One tooth of a ratchet | The handle turning, a loose capsule bouncing off the page |
+| `tap` | 8 | A button | Every page button, link-button and drawer; the small parts of the machine; a name in the list |
+| `knock` | 10 | Knuckles | The body |
+| `press` | 12 | Something giving | The big capsule being cracked |
+| `turn` | 14 | A weight shifting | The machine swinging round |
+| `coin` | 18 | A coin landing | The token going in |
+| `thud` | 30 | A drop | A capsule landing: yours when you start or join a party, and the one you crank out |
+| `yes` | 10, pause 40, 10 | A nod | It worked: copied, saved, tilt turned on, a link made, the draw undone |
+| `no` | 18, pause 40, 18 | A shake of the head | The locked handle; a request that was refused; a copy that failed |
+| `gone` | 24, pause 50, 12 | Letting go | Leaving, removing a person, deleting a party, forgetting one on this device |
+| `out` | 20, pause 30, 20 | Something handed back | The hidden token (see the last part of this page) |
+| `draw` | 12, 34, 12, 34, 12, 70, 36 | Three teeth, then a drop | The organizer draws the names |
+| `reveal` | 40, pause 60, 90 | The pop | The capsule opens |
+
+Rules:
+
+- **Only what you just did.** A buzz answers the finger. News that arrives from the server (a friend joins, names
+  are drawn, someone opens a capsule) is seen and heard, never felt. A phone buzzing with nobody touching it reads
+  as a notification, and this page does not send those.
+- **Never the only sign.** Everything that buzzes also shows or says something. iPhones do not let web pages
+  buzz, and computers have nothing to buzz with.
+- **A big buzz is never cut short by a small one.** Browsers cancel the buzz in progress when a new one starts,
+  so a new buzz only replaces a playing one if it is longer.
+- **Not before the first tap.** Browsers refuse it, so the page does not ask.
+- **The phone decides.** There is no switch on the page. A phone on silent or Do Not Disturb, or with vibration
+  off, stays still.
 
 ## 3. Phone movement
 
@@ -70,7 +105,7 @@ header turns it off for good on that device.
 | Shake during "crack it open" | Tilt on | Rocks and cracks the capsule |
 | Lean while the big capsule floats | Tilt on | The capsule turns with the phone |
 
-**One row under the machine.** The tilt button and, for those who have one, the marker button share a single row and never touch. With a marker in hand the tilt button shrinks to one line and sits beside it, and its "Tilt is on" message appears as a passing note at the bottom of the screen, so nothing under the machine moves. Without a marker the message replaces the button, then folds away smoothly.
+**One row under the machine.** The tilt button and, for those who have one, the marker button share a single row and never touch. With a marker in hand the tilt button shrinks to one line and sits beside it, and its "Tilt is on" message appears as a passing note (at the top of the screen on a phone, where it covers nothing you need to touch; at the bottom on a computer), so nothing under the machine moves. Without a marker the message replaces the button, then folds away smoothly.
 
 **Turning tilt on.** iPhones (and recent Android browsers) only share movement after a tap and a system
 question. A button under the machine shows a small phone with a ball rolling in it, "Turn on tilt", and one line
