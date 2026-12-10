@@ -147,8 +147,14 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await ben.waitForSelector('.meter', { timeout: 20000 });
   check('after the token, the phone asks for a turn of the crank', (await ben.textContent('main')).includes('Turn the crank'));
   await snap(ben, 'e2e-phone-crank');
-  // turn the handle with a finger: circles around the dial
+  // a tap on the handle is half a turn: two taps fill half the meter
   const c = (await ben.evaluate(() => window.Gacha.points())).dial;
+  for (let i = 0; i < 2; i++) { await ben.mouse.click(c.x, c.y); await ben.waitForTimeout(300); }
+  await ben.waitForFunction(() => parseFloat(document.querySelector('.meter i').style.width) > 49, null, { timeout: 15000 }).catch(() => {});
+  await ben.waitForTimeout(400);
+  const filled = await ben.evaluate(() => parseFloat(document.querySelector('.meter i').style.width));
+  check('tapping the handle turns it half a turn each time', filled > 40 && filled < 60, `${filled}% after two taps`);
+  // then turn it with a finger: circles around the dial
   await ben.mouse.move(c.x + 14, c.y);
   await ben.mouse.down();
   for (let i = 1; i <= 2.4 * 16; i++) { const a = (i / 16) * Math.PI * 2; await ben.mouse.move(c.x + Math.cos(a) * 30, c.y + Math.sin(a) * 30); }

@@ -373,6 +373,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   const binFloor = add(new THREE.Mesh(new THREE.PlaneGeometry(W - 0.04, D - 0.1), new THREE.MeshStandardMaterial({ color: 0xf3b7b3, roughness: 1 })), 0, BIN.floor + 0.002, 0.05);
   binFloor.rotation.x = -Math.PI / 2;
   binFloor.receiveShadow = true;
+  // the hole the capsules leave by, usually buried under them
+  const HOLE = { x: 0, z: 0.14 };
+  for (const [r, tone] of [[0.3, 0xdc9a99], [0.25, 0x9c4450]]) { const ring = add(new THREE.Mesh(new THREE.CircleGeometry(r, 36), new THREE.MeshStandardMaterial({ color: tone, roughness: 1 })), HOLE.x, BIN.floor + (r > 0.26 ? 0.004 : 0.006), HOLE.z); ring.rotation.x = -Math.PI / 2; }
 
   // ---------- printed art: display card, stickers, decals ----------
   function art(w, h, paint, scale = 256) {
@@ -579,6 +582,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   add(solid(new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.045, 14, 48), clay(CREAM))), CHUTE.x, CHUTE.y, FRONT - 0.02);
   const flapHinge = new THREE.Group();
   add(flapHinge, CHUTE.x, CHUTE.y + 0.18, FRONT + 0.01);
+  const mouth = add(new THREE.Object3D(), CHUTE.x, CHUTE.y - 0.03, FRONT + 0.25); // where a capsule comes to rest in the doorway
   const domeGeo = new THREE.SphereGeometry(0.24, 32, 10, 0, Math.PI * 2, 0, 1.05); // a shallow clear dome
   domeGeo.scale(1, 0.5, 1);
   domeGeo.translate(0, -0.24 * Math.cos(1.05) * 0.5, 0);
@@ -859,7 +863,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
       ev.preventDefault();
       try { canvas.setPointerCapture(ev.pointerId); } catch {}
       const c = onScreen(dial, rect);
-      drag = { last: Math.atan2(ev.clientY - c.y, ev.clientX - c.x), tick: 0, stopped: false };
+      drag = { last: Math.atan2(ev.clientY - c.y, ev.clientX - c.x), tick: 0, stopped: false, swept: 0 };
       canvas.style.cursor = 'grabbing';
       if (mode !== 'locked') emit('grab');
       return;
@@ -908,6 +912,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
       if (d > Math.PI) d -= Math.PI * 2;
       if (d < -Math.PI) d += Math.PI * 2;
       drag.last = a;
+      drag.swept += Math.abs(d);
       if (mode === 'locked') { // a locked handle gives about twenty degrees, stiffer and stiffer, then hits its stop
         const room = 1 - Math.min(1, Math.abs(rattle) / 0.4);
         rattle = THREE.MathUtils.clamp(rattle + d * (0.2 + 0.8 * room), -0.4, 0.4);
@@ -928,8 +933,10 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     if (facing() === 'back') { canvas.style.cursor = 'grab'; return; }
     canvas.style.cursor = within(dial, 0.42, ev, rect) ? 'grab' : within(slit, 0.2, ev, rect) || fidgets.some((f) => hits(f.parts)) || hits([shell]) ? 'pointer' : '';
   });
-  const letGo = () => {
+  const letGo = (ev) => {
     if (pen) { pen = false; emit('ink', { phase: 'end' }); return; }
+    // A tap on the handle, with no dragging round, gives it a flick. (A touch that turned into a scroll does not count.)
+    if (drag && mode !== 'locked' && drag.swept < 0.25 && ev && ev.type === 'pointerup') flick();
     if (turning) {
       // Past a fifth of the way round it carries on to the other face; less than that and it swings back.
       if (turning.moved && Math.abs(dragTurn) > 0.7) { turnBase += Math.sign(dragTurn) * Math.PI * Math.max(1, Math.round(Math.abs(dragTurn) / Math.PI)); emit('face', facing()); }
@@ -950,6 +957,29 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
 
   // ---------- what play.js can ask for ----------
   function spin(deg) { dialAngle += deg; setDial(); kick(); }
+  // One tap on the handle is half a turn, the way a flick of the wrist would be. Quick taps add up.
+  let owed = 0; // degrees still to turn
+  function flick() {
+    if (reduced) { spin(180); emit('detent'); emit('turn', 0.25); return; }
+    const going = owed > 0;
+    owed += 180;
+    if (going) return;
+    let teeth = 0;
+    let then = performance.now();
+    anims.add(() => {
+      const now = performance.now(); // real time, so a slow phone finishes the turn just as soon
+      const dt = Math.min(0.12, (now - then) / 1000);
+      then = now;
+      const step = Math.min(owed, (150 + owed * 2.8) * dt); // quick off the mark, easing to a stop
+      owed -= step;
+      spin(step);
+      teeth += step;
+      if (teeth >= 45) { teeth -= 45; jostle(0.45); emit('detent'); }
+      emit('turn', step / 720);
+      return owed > 0.01;
+    });
+    kick();
+  }
   // Which way the machine faces: its resting angle, plus a lean toward the pointer or the tilt, plus any drag in progress.
   let turnBase = 0; // a multiple of half a turn: even is the front, odd is the back
   let dragTurn = 0;
@@ -984,23 +1014,33 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     for (const b of balls) { b.v.x += (Math.random() - 0.5) * 3.4 * power; b.v.y += Math.random() * 3 * power; b.v.z += (Math.random() - 0.5) * 2.4 * power; }
     wake();
   }
-  function setCount(count, animate) {
-    const n = Math.min(count, MAX_BALLS);
+  // One capsule per person who has not opened theirs yet. Each capsule knows whose it is (id = their place in
+  // the list), so when a name is tapped the right capsule hops, and when someone opens theirs it is that one that goes.
+  function setCount(count, animate, gone = []) {
+    const want = [];
+    for (let i = 0; i < count && want.length < MAX_BALLS; i++) if (!gone.includes(i)) want.push(i);
+    const n = want.length;
     // Few people get chunkier capsules, so the window never looks empty; a big party gets smaller ones that all fit.
     const size = THREE.MathUtils.clamp(0.3 - 0.006 * n, 0.2, 0.27);
     const resized = balls.length > 0 && Math.abs(size - R) > 0.001;
     R = size;
     if (resized) balls.forEach((b) => b.mesh.scale.setScalar(R));
-    const dropped = balls.length > n;
-    while (balls.length > n) rig.remove(balls.pop().mesh);
+    let dropped = false;
+    for (let k = balls.length - 1; k >= 0; k--) {
+      if (want.includes(balls[k].id)) continue;
+      const [out] = balls.splice(k, 1);
+      // someone else opened theirs: it slips away down the hole. (On a first load there is nothing to show.)
+      if (settled && !reduced) take(out); else rig.remove(out.mesh);
+      dropped = true;
+    }
     let fresh = 0;
-    while (balls.length < n) {
-      const i = balls.length;
-      const mesh = capsule(COLORS[i % COLORS.length], R);
-      mesh.rotation.set((i * 1.7) % 3, (i * 2.3) % 3, (i * 0.9) % 3);
+    for (const id of want) {
+      if (balls.some((b) => b.id === id)) continue;
+      const mesh = capsule(COLORS[id % COLORS.length], R);
+      mesh.rotation.set((id * 1.7) % 3, (id * 2.3) % 3, (id * 0.9) % 3);
       rig.add(mesh);
-      const p = new THREE.Vector3((((i * 53) % 100) / 100 - 0.5) * 1.1, BIN.top - R - 0.05 - ((i * 29) % 30) / 100, (((i * 37) % 100) / 100 - 0.5) * 0.9);
-      balls.push({ p, v: new THREE.Vector3(), mesh });
+      const p = new THREE.Vector3((((id * 53) % 100) / 100 - 0.5) * 1.1, BIN.top - R - 0.05 - ((id * 29) % 30) / 100, (((id * 37) % 100) / 100 - 0.5) * 0.9);
+      balls.push({ p, v: new THREE.Vector3(), mesh, id });
       fresh++;
     }
     if ((fresh || resized) && (!animate || reduced)) {
@@ -1012,11 +1052,28 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
       balls.forEach((b, i) => { b.v.set(0, 0, 0); b.mesh.rotation.set(-0.38 + ((i * 37) % 17) / 17 * 0.3, 0.36 + (((i * 29) % 13) / 13 - 0.5) * 0.9, (((i * 53) % 19) / 19 - 0.5) * 0.4); }); // faces toward the viewer
       grav.copy(keep);
     }
+    settled = settled || n > 0;
     balls.forEach(place);
     if ((fresh && animate) || dropped || resized) wake(); else kick();
   }
+  let settled = false; // true once the machine has been filled for the first time
+  // A capsule leaves the pile: it slides to the hole in the floor and drops through it.
+  function take(b) {
+    const from = b.p.clone();
+    const size = b.mesh.scale.x;
+    emit('clack', 0.7);
+    jostle(0.35);
+    return tween(560, (k) => {
+      const a = Math.min(1, k / 0.55);
+      const slide = a * a * (3 - 2 * a);
+      const fall = Math.max(0, (k - 0.55) / 0.45);
+      b.mesh.position.set(from.x + (HOLE.x - from.x) * slide, from.y + (BIN.floor + size - from.y) * slide - fall * fall * size * 2.8, from.z + (HOLE.z - from.z) * slide);
+      b.mesh.rotation.x += 0.1;
+      b.mesh.scale.setScalar(size * (1 - 0.25 * fall));
+    }).then(() => { rig.remove(b.mesh); wake(); });
+  }
   function hop(i) {
-    const b = balls[i];
+    const b = balls.find((one) => one.id === i);
     if (!b) return;
     b.v.y += 3.6;
     b.v.x += (Math.random() - 0.5) * 1.2;
@@ -1067,8 +1124,8 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   function points() {
     rig.updateMatrixWorld();
     const rect = canvas.getBoundingClientRect();
-    const doorAt = onScreen(flap, rect);
-    flap.getWorldPosition(tmp2).add(tmp.set(0.185, 0, 0).applyQuaternion(rig.quaternion)).project(camera);
+    const doorAt = onScreen(mouth, rect);
+    mouth.getWorldPosition(tmp2).add(tmp.set(0.185, 0, 0).applyQuaternion(rig.quaternion)).project(camera);
     const doorSize = Math.abs(rect.left + ((tmp2.x + 1) / 2) * rect.width - doorAt.x);
     return { slot: { ...onScreen(slit, rect), size: rect.height * 0.047 }, dial: onScreen(dial, rect), door: { ...doorAt, size: doorSize }, ret: onScreen(returnBtn, rect) };
   }
@@ -1119,24 +1176,41 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     kick();
     return at;
   }
-  // A capsule rolls out through the flap and sits in the tray. Resolves when it has landed.
+  // The capsule comes out the way a real one does. id: whose capsule it is. That one slides to the hole in the
+  // floor of the window and drops through; a moment later it rolls down inside the body, pushes the clear door
+  // open and stops in the doorway. Resolves when it is there.
   let prize = null;
-  function drop(hex, star = false) {
+  function drop(hex, star = false, id = -1) {
     clearPrize();
+    const at = balls.findIndex((b) => b.id === id);
     const mine = capsule(hex, 0.185, star);
     prize = mine;
-    prize.renderOrder = 6;
-    rig.add(prize);
-    return tween(900, (k) => {
-      if (prize !== mine) return; // cleared before it landed
-      const t = Math.min(1, k / 0.78);
-      const ease = 1 - (1 - t) * (1 - t);
-      prize.position.set(CHUTE.x, CHUTE.y - 0.04 + Math.abs(Math.sin(t * Math.PI * 2)) * 0.05 * (1 - t), 0.6 + 0.5 * ease);
-      prize.rotation.set(-2.2 + ease * 2.6, 0.3, 0.25);
-      flapHinge.rotation.x = k >= 1 ? 0 : -Math.sin(k * Math.PI) * 1.1;
+    mine.visible = false;
+    mine.renderOrder = 6;
+    rig.add(mine);
+    const inside = at >= 0 ? take(balls.splice(at, 1)[0]).then(() => tween(180, () => {})) : Promise.resolve(); // a beat while it rattles down
+    return inside.then(() => {
+      if (prize !== mine) return null; // cleared before it arrived
+      mine.visible = true;
+      emit('thud');
+      return tween(820, (k) => {
+        if (prize !== mine) return;
+        const e = 1 - Math.pow(1 - k, 2.4);
+        const z = 0.5 + 0.58 * e; // from inside the body, through the porthole, to the doorway
+        const hopUp = Math.abs(Math.sin(e * Math.PI * 2.5)) * 0.035 * (1 - e); // it bounces down the last of the ramp
+        mine.position.set(CHUTE.x, CHUTE.y - 0.03 + 0.09 * (1 - e) + hopUp, z);
+        mine.rotation.set(-2.5 + (z - 0.5) / 0.185, 0.3, 0.2); // rolling: it turns exactly as far as it travels
+        flapHinge.rotation.x = -THREE.MathUtils.clamp((z - 0.6) / 0.36, 0, 1) * 1.15; // and pushes the door open itself
+      });
     });
   }
-  function clearPrize() { if (prize) { rig.remove(prize); prize = null; kick(); } }
+  // The capsule is taken, and the door swings shut behind it with a little bounce.
+  function clearPrize() {
+    if (prize) { rig.remove(prize); prize = null; }
+    const from = flapHinge.rotation.x;
+    if (Math.abs(from) > 0.01) tween(460, (k) => { flapHinge.rotation.x = from * (1 - k) * Math.cos(k * 7); });
+    kick();
+  }
   // The machine turns its own handle two full turns.
   function autoSpin(ms) {
     const from = dialAngle;

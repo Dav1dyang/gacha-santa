@@ -151,8 +151,9 @@ async function crank(isReplay, viaDrag) {
     name: d.match.name,
     wish: d.match.wish,
     color: myColor(),
+    index: d.players.findIndex((p) => p.id === d.me.id),
     viaDrag: Boolean(viaDrag),
-    onOpen: () => { if (!isReplay) api('seen').then((out) => apply(out, true)).catch(() => {}); },
+    onOpen: () => { S.took = d.party.drawId; if (!isReplay) api('seen').then((out) => apply(out, true)).catch(() => {}); },
   });
   render(true);
 }
@@ -198,7 +199,9 @@ function render(force) {
   // machine: one capsule per person; the home page shows a few so the toy is worth poking
   const frame = $('#machine');
   const count = d ? d.players.length : home ? 9 : 0;
-  Gacha.setCount(count, Boolean(d && frame.dataset.count && Number(frame.dataset.count) < count));
+  // A capsule leaves the machine when its owner opens it (mine counts from the moment it drops, even before the server hears).
+  const gone = d && party.status === 'drawn' ? d.players.map((p, i) => (p.opened || (d.me && p.id === d.me.id && S.took === party.drawId) ? i : -1)).filter((i) => i >= 0) : [];
+  Gacha.setCount(count, Boolean(d && frame.dataset.count && Number(frame.dataset.count) < count), gone);
   frame.dataset.count = d ? count : '';
   if (!Gacha.isBusy()) Gacha.setWaiting(m === 'ready', () => { Gacha.nudgeToken(); toast(t('play.locked')); });
   if (party && S.prevStatus === 'open' && party.status === 'drawn' && !reduced) {

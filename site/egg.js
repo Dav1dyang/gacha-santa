@@ -46,7 +46,7 @@ function unpack(line) {
 }
 
 function start(g) {
-  const { toy, frame, t, el, sfx, buzz, reduced } = g;
+  const { toy, frame, tray, t, el, sfx, buzz, reduced } = g;
   const BW = toy.board.w;
   const BH = toy.board.h;
   const lengthOf = (pts) => { let sum = 0; for (let i = 2; i < pts.length; i += 2) sum += Math.hypot((pts[i] - pts[i - 2]) * BW / 255, (pts[i + 1] - pts[i - 1]) * BH / 255); return sum; };
@@ -108,6 +108,8 @@ function start(g) {
   const used = () => mine.reduce((sum, line) => sum + lengthOf((unpack(line) || { pts: [] }).pts), 0);
   function showPen() {
     if (bar) { bar.remove(); bar = null; }
+    tray.classList.toggle('has-pen', hasPen); // the tilt button makes room: one line, side by side with the marker
+    tray.classList.toggle('writing', drawing);
     if (!hasPen) return;
     if (!drawing) {
       const back = toy.facing() === 'back';
@@ -136,8 +138,7 @@ function start(g) {
           el('button', { class: 'btn small go', type: 'button', onclick: closeDraw }, t('pen.done'))),
         el('p', { class: 'pen-note' }, t('pen.rule')));
     }
-    const after = frame.nextElementSibling && frame.nextElementSibling.classList.contains('tilt') ? frame.nextElementSibling : frame;
-    after.after(bar);
+    tray.append(bar);
   }
   let dirty = false;
   async function openDraw() {

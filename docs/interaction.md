@@ -15,8 +15,8 @@ One machine, one state at a time. The state is the answer to "what would a real 
 | **Free** | Home page, before the draw, after your reveal | Off | Turns freely, ratchets, stirs the capsules | Blinks when tapped | Names get drawn and you have not opened yours |
 | **Locked** | Names are drawn and your token is still in your hand | Red, pulsing | Gives about 20 degrees, stiffens, hits a stop, springs back | Lips breathe, ring glows | Token goes in |
 | **Open** | Token is in | Green | Two full turns drop the capsule | Dark | Capsule drops, or the token is handed back |
-| **Dropping** | Two turns done | Green | Still | Dark | About a second later |
-| **Capsule loose** | Capsule has left the door | Green | Still | Dark | Capsule comes to rest (2.6 s at most) |
+| **Dropping** | Two turns done | Green | Still | Dark | Your own capsule slides to the hole in the window floor and drops through, rattles down inside, rolls out pushing the clear door open, and stops in the doorway (about a second and a half) |
+| **Capsule loose** | Capsule tips out of the doorway; the door swings shut behind it | Green | Still | Dark | Capsule comes to rest (2.6 s at most) |
 | **Cracking** | Capsule floats to the middle of the screen | (covered) | (covered) | (covered) | Three taps or clicks, a good shake, or "Open it for me". It never opens by itself |
 | **Revealed** | Capsule is open | (covered) | (covered) | (covered) | "Got it, my lips are sealed" or Escape |
 | **Turned around** | Dragged sideways past a fifth of a turn | As before | Out of reach | Out of reach | Dragged back, or the "Back to the front" button |
@@ -27,7 +27,8 @@ Rules that hold across all of them:
 - **One thing at a time.** While a reveal is running nothing else can start: tokens, the stray token and the marker all wait or bounce off.
 - **A token in the machine pins it.** From "Open" until the capsule is out, the machine cannot be turned around.
 - **The reveal always faces front.** If the machine is turned around when a token is used, it turns back first.
-- **Opening the capsule is always yours to do.** With a mouse the machine turns its own handle, but the capsule still waits for your clicks. Only "Turn it for me" and "Skip the suspense" carry on without you.
+- **Opening the capsule is always yours to do.** On a phone and on a computer alike, the capsule waits. With a mouse, or after "Turn it for me", the machine turns its own handle and then still waits for your taps. Only "Open it for me" and "Skip the suspense" open it, and only because you asked.
+- **The machine holds one capsule for each person who has not opened theirs.** When you open yours it is gone from the window for good, and when a friend opens theirs you see it slip down the hole on your screen too. If the organizer undoes the draw, every capsule comes back.
 - **Nothing is revealed until the capsule opens.** The name is only put on the page at that moment, and the server only marks the capsule as opened then.
 
 ## 2. Every part, and what it answers with
@@ -35,6 +36,7 @@ Rules that hold across all of them:
 | Part | Touch | What you see | What you hear | Phone buzz |
 |---|---|---|---|---|
 | Handle, free or open | Drag round | Turns with the finger; capsules get stirred every eighth of a turn | Ratchet tick per tooth | Short tick |
+| Handle, free or open | Tap | Flicks half a turn and eases to a stop; quick taps add up. Four taps drop the capsule | Ratchet ticks | Short ticks |
 | Handle, locked | Drag | Gives a little, stiffens, stops; machine rocks; hint appears; your token wiggles | Two dull thuds | Double |
 | Coin slot | Tap | Lamp blinks; if your token is waiting, it goes in | Click | Short |
 | Token (yours, gold) | Tap, or drag onto the machine | Flies to the slot edge-on, slips in, lamp turns green | Whoosh, then a coin ring and rattle | Medium |
@@ -68,6 +70,8 @@ header turns it off for good on that device.
 | Shake during "crack it open" | Tilt on | Rocks and cracks the capsule |
 | Lean while the big capsule floats | Tilt on | The capsule turns with the phone |
 
+**One row under the machine.** The tilt button and, for those who have one, the marker button share a single row and never touch. With a marker in hand the tilt button shrinks to one line and sits beside it, and its "Tilt is on" message appears as a passing note at the bottom of the screen, so nothing under the machine moves. Without a marker the message replaces the button, then folds away smoothly.
+
 **Turning tilt on.** iPhones (and recent Android browsers) only share movement after a tap and a system
 question. A button under the machine shows a small phone with a ball rolling in it, "Turn on tilt", and one line
 of what it is for. After the tap it says what happened ("Tilt is on. Give your phone a shake!" or "Motion is
@@ -95,7 +99,8 @@ question, so nobody has to find the button first.
 | Window resized while a capsule is loose | It is nudged back inside the window. |
 | Loose capsule never settles | After 2.6 s it floats to the middle anyway. |
 | Double tap on the token | The second tap does nothing. |
-| 40 people | The window shows 24 capsules, sized to fit; every person still gets a capsule of their own color at the reveal. |
+| 40 people | The window shows 24 capsules, sized to fit; every person still gets a capsule of their own color at the reveal. As capsules leave, the ones that did not fit drop in from above. |
+| Replay after opening | Your capsule is already out of the window, so the replay starts at the door. |
 | Long names | They wrap on the slip; the type scales with the width. |
 | Language switched mid-reveal | Buttons and labels change in place; the machine's printed labels repaint. |
 | Dark mode | Own palette for the page; the machine keeps its colors and its floor shadow darkens. |

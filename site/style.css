@@ -261,7 +261,20 @@ details>div{display:grid; gap:.8rem; padding-top:.8rem}
 .tilt span{display:grid; line-height:1.25}
 .tilt b{font:600 1rem var(--display)}
 .tilt small{font-size:.8rem; font-weight:700; color:var(--soft)}
-.tilt.said{cursor:default; padding:.5rem 1.1rem; box-shadow:none; border-style:dashed; font-weight:700; font-size:.9rem; text-align:center; opacity:1; animation:fade .25s both}
+.tilt.said{cursor:default; padding:.5rem 1.1rem; box-shadow:none; border-style:dashed; font-weight:700; font-size:.9rem; text-align:center; opacity:1; animation:fade .25s both; overflow:hidden;
+  transition:max-height .3s ease,opacity .2s,padding .3s ease,margin .3s ease,border-width .3s}
+.tilt.said.gone{max-height:0!important; opacity:0; padding-block:0; border-width:0; margin-block:-.25rem}
+/* The row under the machine. The tilt button and the marker share it without touching; with a marker in hand
+   the tilt button drops its second line so the two sit side by side. */
+.tray{display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.5rem .6rem; width:100%}
+.tray:empty{display:none}
+.tray.has-pen .tilt:not(.said){padding:.35rem .95rem .35rem .65rem; gap:.45rem; box-shadow:0 3px 0 var(--line)}
+.tray.has-pen .tilt:not(.said) small{display:none}
+.tray.has-pen .tilt:not(.said) b{font:700 .9rem var(--body)}
+.tray.has-pen .tilt:not(.said) i{width:.9rem; height:1.45rem; border-width:2px; border-radius:.3rem}
+.tray.has-pen .tilt:not(.said) i::after{width:.36rem; height:.36rem; margin-left:-.18rem; bottom:1.5px}
+.tray.has-pen .tilt.said{flex-basis:100%; max-width:21rem}
+.tray.writing .tilt{display:none}
 @keyframes rock{0%,100%{transform:rotate(-16deg)} 50%{transform:rotate(16deg)}}
 @keyframes roll{0%,100%{transform:translateX(-.24rem)} 50%{transform:translateX(.24rem)}}
 

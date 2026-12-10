@@ -11,6 +11,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const buzz = (pattern) => { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch {} };
 const frame = $('#machine');
+// One row under the machine for the small things that come and go: the tilt button, and the marker for those who have it.
+const tray = document.createElement('div');
+tray.className = 'tray';
+frame.after(tray);
 const canvas = $('#toy');
 const stage = $('#stage');
 
@@ -62,6 +66,7 @@ document.addEventListener('click', (e) => { if (e.target.closest && e.target.clo
 // and the reveal runs from the button alone.
 let toy = null;
 let shown = 0;
+let away = []; // whose capsules have already come out
 let onTurn = null;
 let waiting = false; // true while this person still has a token to drop in
 let onLocked = null;
@@ -71,7 +76,7 @@ let loose = null;
 let releaseHolds = () => {}; // lets the machine draw again no matter what was holding it still
 let cancelTurn = null; // set while a token is in and the handle has not been turned: calling it hands the token back
 const labels = () => ({ sign: t('machine.plate'), price: t('machine.price'), rule: t('machine.rule') });
-const describe = () => canvas.setAttribute('aria-label', shown ? t('machine.count', { n: shown }) : t('machine.label'));
+const describe = () => { const n = Math.max(0, shown - away.length); canvas.setAttribute('aria-label', n ? t('machine.count', { n }) : t('machine.label')); };
 async function loadToy() {
   try {
     const probe = document.createElement('canvas');
@@ -81,13 +86,14 @@ async function loadToy() {
     const ask = new URLSearchParams(location.search);
     toy = mod.createToy(canvas, { reduced, labels: labels(), bare: ask.has('bare'), fixedRes: ask.has('bare') || ask.has('crisp') });
     makeLoose = mod.createLoose;
-    toy.setCount(shown, false);
+    toy.setCount(shown, false, away);
     toy.setMode(waiting ? 'locked' : 'free');
     toy.on('turn', (gain) => { if (onTurn) onTurn(gain); });
     toy.on('detent', () => { buzz(6); sfx.tick(); });
     toy.on('poke', () => { buzz(8); sfx.tap(); });
     toy.on('coin', () => { buzz(18); sfx.coin(); });
     toy.on('clack', (strength) => sfx.clack(strength));
+    toy.on('thud', () => { buzz(30); sfx.drop(); }); // the capsule lands in the doorway
     toy.on('glass', () => { buzz(5); sfx.glass(); });
     toy.on('body', () => { buzz(10); sfx.knock(); });
     // A locked handle only rattles: remind them where the token goes.
@@ -122,7 +128,7 @@ async function loadToy() {
     // The hidden parts (the note board on the back, and how to get a marker) load last and are never needed.
     const more = document.createElement('script');
     more.src = '/egg.js';
-    more.onload = () => { try { window.GachaEgg.start({ toy, frame, t, el, sfx, buzz, reduced, isBusy: () => busy, play, solids, bump, flyToSlot, tiltFans, onLang: window.GS.onLang }); } catch {} };
+    more.onload = () => { try { window.GachaEgg.start({ toy, frame, tray, t, el, sfx, buzz, reduced, isBusy: () => busy, play, solids, bump, flyToSlot, tiltFans, onLang: window.GS.onLang }); } catch {} };
     document.head.append(more);
   } catch {
     toy = null;
@@ -131,12 +137,15 @@ async function loadToy() {
 if (window.requestIdleCallback) requestIdleCallback(loadToy, { timeout: 1200 });
 else setTimeout(loadToy, 150);
 
-function setCount(count, animate) {
+// count: people in the party. gone: the places (in the list of names) of those who have opened their capsule;
+// their capsules have left the machine.
+function setCount(count, animate, gone = []) {
   const grew = count > shown;
   shown = count;
+  away = gone;
   describe();
   if (!toy) return;
-  toy.setCount(count, animate);
+  toy.setCount(count, animate, gone);
   if (animate && grew) sfx.drop();
 }
 // One capsule jumps, so people can see which capsule is whose.
@@ -195,15 +204,31 @@ function startTilt() {
   tiltOn = true;
   addEventListener('devicemotion', onTilt);
 }
-// The chip under the machine says its piece, then bows out.
+// The chip under the machine says its piece, then folds away without making the page jump.
 function chipSays(key, ms) {
   if (!chip) return;
   const mine = chip;
+  if (tray.classList.contains('has-pen')) {
+    // The marker shares this row: say it in a passing note instead, so nothing under the machine has to move.
+    document.querySelectorAll('.toast').forEach((n) => n.remove());
+    const note = el('div', { class: 'toast' }, t(key));
+    note.setAttribute('role', 'status');
+    document.body.append(note);
+    setTimeout(() => note.remove(), ms);
+    mine.remove();
+    chip = null;
+    return;
+  }
   mine.dataset.said = key;
   mine.disabled = true;
   mine.classList.add('said');
   mine.replaceChildren(el('span', {}, t(key)));
-  setTimeout(() => { mine.remove(); if (chip === mine) chip = null; }, ms);
+  setTimeout(() => {
+    mine.style.maxHeight = `${mine.offsetHeight}px`;
+    void mine.offsetHeight;
+    mine.classList.add('gone');
+    setTimeout(() => { mine.remove(); if (chip === mine) chip = null; }, 340);
+  }, ms);
 }
 function offerTilt() {
   if (!DM || reduced) return;
@@ -221,7 +246,7 @@ function offerTilt() {
       try { ok = (await DM.requestPermission()) === 'granted'; } catch {}
       if (ok) { chipSays('tilt.on', 2800); startTilt(); sfx.chime(); buzz([10, 40, 10]); if (toy) toy.jostle(0.8); } else chipSays('tilt.off', 4200);
     };
-    frame.after(chip);
+    tray.prepend(chip);
   }
 }
 // True only when the phone really reports movement.
@@ -356,7 +381,7 @@ function solids(whole) {
   const out = [];
   const ox = whole ? scrollX : 0;
   const oy = whole ? scrollY : 0;
-  for (const node of document.querySelectorAll('#main, #roster .tag, #host, .bar .mark, .bar .tools, #chips .chip, .foot, #about .card, .tilt')) {
+  for (const node of document.querySelectorAll('#main, #roster .tag, #host, .bar .mark, .bar .tools, #chips .chip, .foot, #about .card, .tilt, .pen-chip')) {
     if (node.closest('[hidden]')) continue;
     const b = node.getBoundingClientRect();
     if (b.width < 8 || (!whole && (b.bottom < 0 || b.top > innerHeight))) continue;
@@ -392,7 +417,8 @@ let busy = false;
 // Plays the whole reveal and resolves when the person closes it.
 // viaDrag: they dragged their token over themselves. onOpen: called at the moment the capsule opens.
 // egg: the prize capsule instead of a person's own. It holds a marker, and play resolves with what they chose to do with it.
-async function play({ name, wish, color, viaDrag, onOpen, egg = false }) {
+// index: this person's place in the list of names, so it is their own capsule that leaves the pile.
+async function play({ name, wish, color, index = -1, viaDrag, onOpen, egg = false }) {
   if (busy) return;
   busy = true;
   releaseHolds();
@@ -407,8 +433,7 @@ async function play({ name, wish, color, viaDrag, onOpen, egg = false }) {
   const mainCard = $('#main');
   let skipped = false;
   let cancelled = false;
-  let auto = !hands; // the machine does this step by itself
-  let handsOff = false; // they asked for it to be done for them
+  let auto = !hands; // the machine turns its own handle
   const wait = async (ms) => { const end = Date.now() + ms; while (!skipped && Date.now() < end) await sleep(40); };
   // Runs until a 0..1 meter is full. connect(add) wires up whatever feeds it and returns a cleanup.
   const meter = (onProgress, connect) => new Promise((res) => {
@@ -462,7 +487,7 @@ async function play({ name, wish, color, viaDrag, onOpen, egg = false }) {
         el('h2', {}, t(useMotion ? 'play.spin.title.motion' : 'play.spin.title')),
         el('p', {}, t(useMotion ? 'play.spin.body.motion' : 'play.spin.body')),
         el('div', { class: 'meter' }, bar),
-        el('button', { class: 'link', type: 'button', onclick: () => { auto = true; handsOff = true; } }, t('play.spin.auto')),
+        el('button', { class: 'link', type: 'button', onclick: () => { auto = true; } }, t('play.spin.auto')),
         el('button', { class: 'link', type: 'button', onclick: () => { cancelled = true; } }, t('play.spin.cancel')));
       cancelTurn = () => { cancelled = true; };
       mainCard.hidden = true;
@@ -497,16 +522,16 @@ async function play({ name, wish, color, viaDrag, onOpen, egg = false }) {
       await wait(1550);
       clearInterval(rattle);
     }
-    if (toy) toy.drop(color, egg);
-    buzz(30);
-    sfx.drop();
-    await wait(toy ? 950 : 300);
+    // Their capsule slips out of the pile, rattles down inside and rolls out through the door.
+    if (toy) await Promise.race([toy.drop(color, egg, index), wait(3200)]);
+    else { buzz(30); sfx.drop(); }
+    await wait(toy ? 260 : 300);
     // The capsule tumbles out of the machine and onto the page, bouncing off whatever it meets.
     const ball = toy && !skipped ? getLoose() : null;
     if (ball) {
       const door = toy.points().door;
       toy.clearPrize();
-      ball.launch({ x: door.x, y: door.y, size: Math.max(18, door.size), grow: Math.max(28, door.size * 1.5), color, star: egg, vx: 110 + Math.random() * 170, vy: -280 }, solids, bump);
+      ball.launch({ x: door.x, y: door.y, size: Math.max(18, door.size), grow: Math.max(28, door.size * 1.5), color, star: egg, vx: (Math.random() - 0.5) * 220, vy: 40 }, solids, bump); // it tips out of the doorway and falls
       await Promise.race([ball.rested(), wait(2600)]);
       await wait(280);
     }
@@ -519,9 +544,9 @@ async function play({ name, wish, color, viaDrag, onOpen, egg = false }) {
       if (skipped) ball.hide(); else await ball.center({ x: spot.left + spot.width / 2, y: spot.top + spot.height / 2, size: spot.width / 2 });
     }
     const live = () => ball && ball.out;
-    // Opening the capsule is always the person's own moment, with a mouse as much as with a finger:
-    // a machine that turned its own handle still waits here. Only "Turn it for me" carries on by itself.
-    auto = handsOff;
+    // Opening the capsule is always the person's own moment, on a phone and with a mouse alike. Even a machine
+    // that turned its own handle waits here, until they tap it, shake it, or ask for it to be opened.
+    auto = false;
     if (!auto && !skipped) {
       // Step two: crack it open. Each tap is a third of the way; shaking fills the rest. It rocks and swells as it goes.
       const tip = el('p', { class: 'stage-tip' }, t(useMotion ? 'play.crack.motion' : touchy ? 'play.crack' : 'play.crack.click'));
