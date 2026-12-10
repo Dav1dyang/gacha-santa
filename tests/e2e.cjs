@@ -60,6 +60,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await live(ana);
   check('home page: headline', (await ana.textContent('h1')).includes('Secret Santa generator'));
   check('home page: no sideways scroll (desktop)', await noOverflow(ana));
+  check('home page: the tab keeps the whole title', /Secret Santa.*Gacha Santa/.test(await ana.title()), await ana.title());
   await ana.fill('#main input >> nth=0', 'Friendsmas test');
   await ana.fill('#main input >> nth=1', 'Ana');
   await ana.click('#main form .btn');
@@ -68,6 +69,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   check('party gets a friendly address', /^[a-z]+-[a-z]+-[a-z]+-\d\d$/.test(slug), slug);
   const invite = await ana.inputValue('#host-invite input');
   check('invite link uses that address', invite === `${base}/${slug}`, invite);
+  check('the tab names the party', (await ana.title()).includes('Friendsmas test'), await ana.title());
   check('party page asks search engines to stay out', (await ana.locator('meta[name=robots]').getAttribute('content')) === 'noindex');
   check('how-it-works is hidden on a party page', await ana.locator('#about').isHidden());
   await snap(ana, 'e2e-host-waiting');
