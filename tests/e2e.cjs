@@ -108,8 +108,13 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   check('organizer gets a token with their initial', (await ana.textContent('#main .token')).trim() === 'A');
   await snap(ana, 'e2e-host-ready');
 
-  // organizer: click the token (mouse), the machine does the rest
+  // organizer: click the token (mouse). The machine turns its own handle, then the capsule waits to be clicked.
   await ana.click('#main .token');
+  await ana.waitForSelector('.stage-tip', { timeout: 40000 });
+  check('on a computer the capsule waits for a click', (await ana.textContent('.stage-tip')).includes('Click the capsule') && await ana.locator('#stage .slip').first().isHidden());
+  await ana.waitForTimeout(2500);
+  check('and it does not open by itself', await ana.locator('#stage .slip').first().isHidden());
+  await tapCapsule(ana);
   const anaGot = await revealed(ana);
   await snap(ana, 'e2e-host-reveal');
   await ana.click('#stage-done');
@@ -166,6 +171,9 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await snap(cy, 'e2e-zh-ready');
   const slot = (await cy.evaluate(() => window.Gacha.points())).slot;
   await cy.mouse.click(slot.x, slot.y);
+  await cy.waitForSelector('.stage-tip', { timeout: 40000 });
+  await cy.waitForTimeout(700);
+  await tapCapsule(cy);
   const cyGot = await revealed(cy);
   await cy.click('#stage-done');
   check('tapping the coin slot also works', ['Ana', 'Ben'].includes(cyGot), cyGot);

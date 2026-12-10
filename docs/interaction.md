@@ -17,7 +17,7 @@ One machine, one state at a time. The state is the answer to "what would a real 
 | **Open** | Token is in | Green | Two full turns drop the capsule | Dark | Capsule drops, or the token is handed back |
 | **Dropping** | Two turns done | Green | Still | Dark | About a second later |
 | **Capsule loose** | Capsule has left the door | Green | Still | Dark | Capsule comes to rest (2.6 s at most) |
-| **Cracking** | Capsule floats to the middle of the screen | (covered) | (covered) | (covered) | Three taps, a good shake, or "Open it for me" |
+| **Cracking** | Capsule floats to the middle of the screen | (covered) | (covered) | (covered) | Three taps or clicks, a good shake, or "Open it for me". It never opens by itself |
 | **Revealed** | Capsule is open | (covered) | (covered) | (covered) | "Got it, my lips are sealed" or Escape |
 | **Turned around** | Dragged sideways past a fifth of a turn | As before | Out of reach | Out of reach | Dragged back, or the "Back to the front" button |
 | **Being written on** | Marker in hand, board close up | As before | Out of reach | Out of reach | "Done" |
@@ -27,6 +27,7 @@ Rules that hold across all of them:
 - **One thing at a time.** While a reveal is running nothing else can start: tokens, the stray token and the marker all wait or bounce off.
 - **A token in the machine pins it.** From "Open" until the capsule is out, the machine cannot be turned around.
 - **The reveal always faces front.** If the machine is turned around when a token is used, it turns back first.
+- **Opening the capsule is always yours to do.** With a mouse the machine turns its own handle, but the capsule still waits for your clicks. Only "Turn it for me" and "Skip the suspense" carry on without you.
 - **Nothing is revealed until the capsule opens.** The name is only put on the page at that moment, and the server only marks the capsule as opened then.
 
 ## 2. Every part, and what it answers with

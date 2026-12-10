@@ -407,7 +407,8 @@ async function play({ name, wish, color, viaDrag, onOpen, egg = false }) {
   const mainCard = $('#main');
   let skipped = false;
   let cancelled = false;
-  let auto = !hands;
+  let auto = !hands; // the machine does this step by itself
+  let handsOff = false; // they asked for it to be done for them
   const wait = async (ms) => { const end = Date.now() + ms; while (!skipped && Date.now() < end) await sleep(40); };
   // Runs until a 0..1 meter is full. connect(add) wires up whatever feeds it and returns a cleanup.
   const meter = (onProgress, connect) => new Promise((res) => {
@@ -461,7 +462,7 @@ async function play({ name, wish, color, viaDrag, onOpen, egg = false }) {
         el('h2', {}, t(useMotion ? 'play.spin.title.motion' : 'play.spin.title')),
         el('p', {}, t(useMotion ? 'play.spin.body.motion' : 'play.spin.body')),
         el('div', { class: 'meter' }, bar),
-        el('button', { class: 'link', type: 'button', onclick: () => { auto = true; } }, t('play.spin.auto')),
+        el('button', { class: 'link', type: 'button', onclick: () => { auto = true; handsOff = true; } }, t('play.spin.auto')),
         el('button', { class: 'link', type: 'button', onclick: () => { cancelled = true; } }, t('play.spin.cancel')));
       cancelTurn = () => { cancelled = true; };
       mainCard.hidden = true;
@@ -518,9 +519,12 @@ async function play({ name, wish, color, viaDrag, onOpen, egg = false }) {
       if (skipped) ball.hide(); else await ball.center({ x: spot.left + spot.width / 2, y: spot.top + spot.height / 2, size: spot.width / 2 });
     }
     const live = () => ball && ball.out;
-    if (hands && !auto && !skipped) {
+    // Opening the capsule is always the person's own moment, with a mouse as much as with a finger:
+    // a machine that turned its own handle still waits here. Only "Turn it for me" carries on by itself.
+    auto = handsOff;
+    if (!auto && !skipped) {
       // Step two: crack it open. Each tap is a third of the way; shaking fills the rest. It rocks and swells as it goes.
-      const tip = el('p', { class: 'stage-tip' }, t(useMotion ? 'play.crack.motion' : 'play.crack'));
+      const tip = el('p', { class: 'stage-tip' }, t(useMotion ? 'play.crack.motion' : touchy ? 'play.crack' : 'play.crack.click'));
       stage.append(tip);
       skipBtn.textContent = t('play.crack.auto');
       skipBtn.onclick = () => { auto = true; };

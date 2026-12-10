@@ -110,6 +110,7 @@
   "play.spin.auto": "Turn it for me",
   "play.spin.cancel": "Take my token back",
   "play.crack": "Tap the capsule to crack it open",
+  "play.crack.click": "Click the capsule to crack it open",
   "play.crack.motion": "Shake it, or tap the capsule, to crack it open",
   "play.crack.auto": "Open it for me",
   "play.skip": "Skip the suspense",
