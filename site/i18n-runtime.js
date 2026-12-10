@@ -35,7 +35,8 @@ function match(tag) {
 // Which language to show, in order:
 //   1. one named in the address (?lang=, or a language's own page such as /zh-tw)
 //   2. one this person chose by hand before
-//   3. the one the server picked from where they are (visitors in Taiwan are sent the Chinese page; see vercel.json)
+//   3. the one the server picked (the Chinese page for visitors in Taiwan, and for browsers that ask for
+//      Traditional Chinese first; see vercel.json)
 //   4. the browser's own language
 //   5. English
 function pick() {

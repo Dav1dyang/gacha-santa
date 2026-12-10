@@ -245,6 +245,14 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   check('on party links as well', (await (await tw.request.get(`${base}/${slug}`)).text()).includes('<html lang="en"'));
   await twCtx.close();
   pages.pop();
+  // ---------- language by browser: one that asks for Traditional Chinese first gets it from the first byte ----------
+  const ask = (langs, cookie) => ana.request.get(base + '/', { maxRedirects: 0, headers: { 'accept-language': langs, ...(cookie ? { cookie } : {}) } });
+  const sentTo = async (langs, cookie) => { const r = await ask(langs, cookie); return r.status() === 307 ? r.headers().location : r.status(); };
+  check('a browser set to Traditional Chinese is sent the Chinese page', (await sentTo('zh-TW,zh;q=0.9,en-US;q=0.8')) === '/zh-tw' && (await sentTo('zh-HK')) === '/zh-tw' && (await sentTo('zh-Hant-TW,zh-Hant;q=0.9')) === '/zh-tw' && (await sentTo('zh-tw')) === '/zh-tw');
+  check('a browser that only lists it second stays in English', (await sentTo('en-US,en;q=0.9,zh-TW;q=0.8')) === 200 && (await sentTo('ja,en;q=0.8')) === 200);
+  check('and a choice made by hand still wins over the browser', (await sentTo('zh-TW,zh;q=0.9', 'gs-lang=en')) === 200);
+  const zhParty = await (await ana.request.get(`${base}/${slug}`, { headers: { 'accept-language': 'zh-TW,zh;q=0.9' } })).text();
+  check('party links arrive in Chinese for that browser too', zhParty.includes('lang="zh-Hant-TW"'));
   const usParty = await (await ana.request.get(`${base}/${slug}`)).text();
   check('everywhere else the first page is English', usParty.includes('<html lang="en"') && (await (await ana.request.get(base + '/', { maxRedirects: 0 })).status()) === 200);
 
