@@ -112,6 +112,29 @@ a{color:inherit}
 .qr canvas{width:min(100%,15rem); height:auto; aspect-ratio:1; border-radius:1rem; border:1.5px solid var(--desk-line); image-rendering:pixelated}
 .qr small{color:var(--soft); font-size:.84rem}
 
+/* ---------- the parties this device has joined (home page only) ---------- */
+/* Paper rows on the plain ground, like the names in "who is in". Each wears a capsule in its own color.
+   The one whose capsule is waiting gets the butter surface and a beckoning ring, and says so in words. */
+.parties{display:grid; gap:.7rem; min-width:0; scroll-margin-top:1rem}
+.parties h2{font-size:1.15rem; padding-inline:.3rem}
+.parties ul{display:grid; gap:.55rem; list-style:none; margin:0; padding:0}
+.parties li{display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; min-width:0; background:var(--paper); border:1.5px solid var(--line); border-radius:1.2rem}
+.parties li>a{display:flex; align-items:center; gap:.8rem; min-width:0; padding:.85rem .2rem .85rem 1rem; border-radius:1.2rem; text-decoration:none}
+.parties li i{flex:none; position:relative; width:1.5rem; height:1.5rem; border-radius:50%; background:linear-gradient(#EEF1FF 50%,var(--c) 50%); box-shadow:0 0 0 1.5px var(--shade)}
+.parties li span{display:grid; gap:.1rem; min-width:0}
+.parties li b{font:600 1.05rem/1.25 var(--display); overflow-wrap:anywhere}
+.parties li small{font-size:.88rem; font-weight:700; color:var(--soft)}
+.parties li.ready{background:var(--desk); border-color:var(--desk-line)}
+.parties li.ready small{font-weight:800; color:var(--ink)}
+.parties li.ready i::after{content:''; position:absolute; inset:-5px; border-radius:50%; border:2.5px solid var(--butter); opacity:0; animation:beckon 1.7s ease-out infinite; pointer-events:none}
+.parties li.done i{background:var(--pine)}
+.parties li.done i::after{content:''; position:absolute; left:.5rem; top:.26rem; width:.34rem; height:.66rem; border:solid var(--paper); border-width:0 2.5px 2.5px 0; transform:rotate(40deg)}
+.parties li>.row{grid-column:1/-1; padding:0 1rem .95rem}
+.parties>.link{justify-self:center}
+.forget{display:grid; place-items:center; width:2.75rem; height:2.75rem; margin-right:.3rem; padding:0; border:0; border-radius:50%; background:none; color:var(--soft); font:500 1.5rem/1 var(--body); cursor:pointer}
+.forget:hover{color:var(--ink); background:var(--field)}
+.others{text-align:center}
+
 /* ---------- forms ---------- */
 form{display:grid; gap:.8rem}
 .field{display:grid; gap:.3rem; min-width:0}

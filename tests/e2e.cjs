@@ -126,6 +126,13 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await ben.reload({ waitUntil: 'networkidle' });
   await live(ben);
   await ben.waitForSelector('#main .token');
+  // his home page lists the party and says his capsule is waiting
+  const benHome = await ben.context().newPage();
+  await benHome.goto(base + '/', { waitUntil: 'networkidle' });
+  await benHome.waitForSelector('#parties li.ready');
+  check('the home page lists his party and says his capsule is waiting', (await benHome.textContent('#parties li.ready')).includes('Friendsmas test') && (await benHome.textContent('#parties li.ready')).includes('capsule is waiting'));
+  check('with one party there is no link to others', await ben.locator('#others').isHidden());
+  await benHome.close();
   const dial = (await ben.evaluate(() => window.Gacha.points())).dial;
   const hint = ben.waitForSelector('.toast', { state: 'attached' }).then((n) => n.textContent());
   await ben.mouse.move(dial.x + 12, dial.y);
@@ -232,6 +239,55 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   pages.pop();
   const usParty = await (await ana.request.get(`${base}/${slug}`)).text();
   check('everywhere else the first page is English', usParty.includes('<html lang="en"') && (await (await ana.request.get(base + '/', { maxRedirects: 0 })).status()) === 200);
+
+  // ---------- the parties a device has joined ----------
+  // A browser from before the list existed holds only a key per party and a note of the last one it opened.
+  const dee = await person('Dee', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await dee.goto(base + '/', { waitUntil: 'networkidle' });
+  check('a new visitor sees no list', await dee.locator('#parties').isHidden());
+  const made = await dee.evaluate(async () => {
+    const post = (b) => fetch('/api/santa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
+    const ids = [];
+    for (const title of ['Old one', 'Old two', 'Old three', 'Old four with a rather long party name', 'Gone']) {
+      const o = await post({ action: 'create', title, name: 'Dee' });
+      localStorage.setItem('gs:' + o.party.id, JSON.stringify({ pid: o.pid, token: o.token }));
+      if (title === 'Gone') await post({ action: 'destroy', p: o.party.id, pid: o.pid, token: o.token });
+      ids.push(o.party.id);
+    }
+    localStorage.setItem('gs:last', JSON.stringify({ id: ids[0], title: 'Old one' }));
+    return ids;
+  });
+  const keys = () => dee.evaluate((ids) => ids.filter((id) => localStorage.getItem('gs:' + id)).length, made);
+  await dee.reload({ waitUntil: 'networkidle' });
+  await dee.waitForFunction(() => { const more = document.querySelector('#parties > .link'); return more && more.textContent.includes('4'); });
+  check('parties joined before the list existed show up, three at a time', (await dee.locator('#parties li').count()) === 3 && (await dee.textContent('#parties')).includes('Old one'));
+  check('a party that was deleted drops off, and its key with it', (await keys()) === 4 && !(await dee.textContent('#parties')).includes('Gone'));
+  check('the old note of the last party is folded into the list', await dee.evaluate(() => localStorage.getItem('gs:last') === null));
+  await dee.click('#parties > .link');
+  check('"Show all" shows the rest', (await dee.locator('#parties li').count()) === 4);
+  check('phone: no sideways scroll with a long party name in the list', await noOverflow(dee));
+  await snap(dee, 'e2e-parties');
+  // forgetting takes two steps
+  await dee.click('#parties li >> nth=0 >> .forget');
+  check('forgetting asks first, and says the personal link is the only way back', (await keys()) === 4 && (await dee.textContent('#parties .asking')).includes('personal link'));
+  await dee.click('#parties .asking .link');
+  check('cancel keeps the party', (await keys()) === 4 && (await dee.locator('#parties .asking').count()) === 0);
+  await dee.click('#parties li >> nth=0 >> .forget');
+  await dee.click('#parties .asking .btn');
+  check('"Yes, forget" removes the party and its key from this device', (await keys()) === 3 && (await dee.locator('#parties li').count()) === 3);
+  // a refused request is not proof that a party is gone
+  await dee.route('**/api/santa', (route) => route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":{"code":"slow_down"}}' }));
+  await dee.reload({ waitUntil: 'networkidle' });
+  await dee.waitForTimeout(600);
+  check('a refused or failed check never forgets a party', (await keys()) === 3 && (await dee.locator('#parties li').count()) === 3);
+  await dee.unroute('**/api/santa');
+  // a party page has one quiet link to the others
+  await dee.click('#parties li >> nth=0 >> a');
+  await dee.waitForSelector('#others a');
+  check('a party page links to the other parties on this device', (await dee.textContent('#others')).includes('2 other parties') && await dee.locator('#parties').isHidden());
+  await dee.click('#others a');
+  await dee.waitForSelector('#parties li');
+  check('and that link leads back to the list', new URL(dee.url()).pathname === '/' && (await dee.locator('#parties li').count()) === 3);
 
   // ---------- deleting ----------
   await ana.click('#host details >> nth=0 >> summary');

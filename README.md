@@ -28,6 +28,7 @@ Organizer extras, all on the organizer desk: budget and exchange day, co-organiz
 |---|---|
 | The party address (`adjective-noun-noun-NN`) | About 45 million combinations. It only lets someone see the list of names and join **before** the draw. It never reveals a match. |
 | Who you are | A long random key made when you join, kept in your browser and in your personal link (`...#k=...`). The server stores only its SHA-256 hash. The key sits after the `#`, so browsers do not send it in requests or referrers. |
+| Your parties | The home page lists the parties this browser has joined, with a way back to each. The list is made from the keys already in the browser and is kept nowhere else. "Forget on this device" removes a party's key from the browser. After that, only your personal link opens it. |
 | Who drew whom | Sent only to the person it belongs to, after their key checks out. Organizers see who has opened their capsule, not what was inside. |
 | The one exception | An organizer can make a new personal link for someone who is locked out. Whoever opens that link sees that person's match, and the old link stops working. The page says so at the moment it happens. |
 | Stored data | Party name, optional budget and date, names, optional gift hints. No tracking, no ads, no analytics. |

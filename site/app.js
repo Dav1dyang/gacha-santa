@@ -47,6 +47,7 @@ const store = {
   get(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return memStore[k] || null; } },
   set(k, v) { memStore[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { delete memStore[k]; try { localStorage.removeItem(k); } catch {} },
+  keys() { let own = []; try { own = Object.keys(localStorage); } catch {} return [...new Set([...own, ...Object.keys(memStore)])]; },
 };
 
 // ---------- which party is this? ----------
@@ -58,6 +59,44 @@ const S = { p: null, creds: null, data: null, missing: false, offline: false, re
 const inviteLink = () => location.origin + partyPath(S.p);
 const myLink = () => (S.creds ? `${inviteLink()}#k=${S.creds.pid}.${S.creds.token}` : '');
 GS.isHome = () => !S.p;
+
+// ---------- the parties this device has joined ----------
+// A party's key sits at gs:<party address>, and those entries are the list: forget the key and the party is gone
+// from this device. Beside them, gs:list keeps what the home page shows for each one: its name, when it was last
+// open here, and how far along it was. (The name "list" is short on purpose. Six letters or more could be read
+// as an old party address.)
+const OPENED = Date.now();
+const notes = () => { const v = store.get('gs:list'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+function jot(id, patch) {
+  if (!store.get('gs:' + id)) return; // no key, no entry
+  const all = notes();
+  const next = { ...all[id], ...patch };
+  if (JSON.stringify(next) === JSON.stringify(all[id])) return;
+  all[id] = next;
+  store.set('gs:list', all);
+}
+function forget(id) {
+  store.del('gs:' + id);
+  const all = notes();
+  if (id in all) { delete all[id]; store.set('gs:list', all); }
+}
+// How far along a party is for this person: names not drawn yet, a capsule waiting, or a capsule opened.
+const stage = (d) => (d.party.status !== 'drawn' ? 'open' : d.me.opened ? 'done' : 'ready');
+// A waiting capsule comes first, then whichever party was open here most recently.
+function known() {
+  const all = notes();
+  return store.keys()
+    .filter((k) => k.startsWith('gs:') && (SLUG.test(k.slice(3)) || OLD_ID.test(k.slice(3))))
+    .map((k) => ({ ...all[k.slice(3)], id: k.slice(3), creds: store.get(k) }))
+    .filter((p) => p.creds && typeof p.creds.pid === 'string' && typeof p.creds.token === 'string')
+    .sort((a, b) => (b.s === 'ready') - (a.s === 'ready') || (b.at || 0) - (a.at || 0) || a.id.localeCompare(b.id));
+}
+// Earlier versions remembered a single party, in gs:last. Its name moves into the list.
+const last = store.get('gs:last');
+if (last) {
+  if (last.id && last.title && !notes()[last.id]) jot(last.id, { title: last.title, at: 1 });
+  store.del('gs:last');
+}
 
 async function api(action, body) {
   let r, j;
@@ -135,7 +174,6 @@ function keepPrivate() {
 function remember(out) {
   S.creds = { pid: out.pid, token: out.token };
   store.set('gs:' + S.p, S.creds);
-  store.set('gs:last', { id: S.p, title: out.party.title });
 }
 
 // ---------- the reveal (the animation itself lives in play.js) ----------
@@ -179,7 +217,8 @@ function region(id, sig, fn, force) {
 function apply(data, force) {
   S.data = data;
   S.missing = false;
-  if (data.authFailed) { S.creds = null; store.del('gs:' + S.p); }
+  if (data.authFailed) { S.creds = null; forget(S.p); }
+  else if (data.me) jot(S.p, { title: data.party.title, at: OPENED, s: stage(data) });
   render(force);
 }
 function render(force) {
@@ -223,6 +262,76 @@ function render(force) {
     region('host-details', JSON.stringify([lang, party.title, party.budget, party.date, d.me.owner]), renderHostDetails, force);
     region('host-people', JSON.stringify([lang, d.players, party.status, S.rescue]), renderHostPeople, force);
   }
+  renderParties();
+  renderOthers();
+}
+
+// ---------- home page: the parties this device has joined ----------
+const P = { all: false, ask: null, host: {}, checked: 0 };
+const tint = (id) => COLORS[[...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) % COLORS.length];
+function renderParties() {
+  const el = $('#parties');
+  const rows = S.p ? [] : known();
+  el.hidden = !rows.length;
+  if (!rows.length) { el.dataset.sig = ''; return; }
+  // Three rows, then "Show all". The row being asked about is always on show.
+  const shown = P.all ? rows : rows.slice(0, 3);
+  if (P.ask && !shown.some((p) => p.id === P.ask)) P.ask = null;
+  region('parties', JSON.stringify([GS.lang, P.all, P.ask, rows.length, shown.map((p) => [p.id, p.title, p.s, P.host[p.id]])]), () => fill(el,
+    h('h2', {}, t('parties.title')),
+    h('ul', {}, shown.map(partyRow)),
+    rows.length > 3 ? h('button', { class: 'link', type: 'button', 'aria-expanded': String(P.all), onclick: () => { P.all = !P.all; renderParties(); } },
+      P.all ? t('parties.less') : t('parties.more', { n: rows.length })) : null));
+}
+function partyRow(p) {
+  const title = p.title || p.id;
+  const asking = P.ask === p.id;
+  // Forgetting takes two steps, and the question is kept in P so a list update cannot wipe it half answered.
+  const ask = (on) => {
+    P.ask = on ? p.id : null;
+    renderParties();
+    const next = $(on ? '#parties .asking .link' : `#parties li[data-id="${p.id}"] .forget`);
+    if (next) next.focus();
+  };
+  const dot = h('i', { 'aria-hidden': 'true' });
+  dot.style.setProperty('--c', tint(p.id));
+  return h('li', { class: [p.s, asking && 'asking'].filter(Boolean).join(' '), 'data-id': p.id },
+    h('a', { href: partyPath(p.id) }, dot, h('span', {}, h('b', {}, title), p.s ? h('small', {}, t('parties.' + p.s)) : null)),
+    asking ? null : h('button', { class: 'forget', type: 'button', title: t('parties.forget'), 'aria-label': t('parties.forget.label', { title }), onclick: () => ask(true) }, '×'),
+    asking ? h('div', { class: 'row flow-wrap' },
+      h('span', { class: 'note' }, t(P.host[p.id] ? 'parties.forget.ask.host' : 'parties.forget.ask', { title })),
+      h('button', {
+        class: 'btn small go', type: 'button',
+        onclick: () => { forget(p.id); P.ask = null; renderParties(); const first = $('#parties a'); if (first) first.focus(); },
+      }, t('parties.forget.yes')),
+      h('button', { class: 'link', type: 'button', onclick: () => ask(false) }, t('cancel'))) : null);
+}
+// Ask the server about each party, a few at a time. One that is gone drops off the list; one whose capsule is
+// waiting moves to the top. Only its name and how far along it is are kept. The match in the answer is not.
+async function checkParties() {
+  P.checked = Date.now();
+  const queue = known();
+  const look = async () => {
+    for (let p = queue.shift(); p; p = queue.shift()) {
+      try {
+        const d = await api('state', { p: p.id, pid: p.creds.pid, token: p.creds.token });
+        if (!d.me) { forget(p.id); continue; } // this key no longer opens the party
+        jot(p.id, { title: d.party.title, s: stage(d) });
+        P.host[p.id] = d.me.host;
+      } catch (e) {
+        if (e.code === 'no_party') forget(p.id); // only when the server says it is gone, never on a bad connection
+      }
+    }
+  };
+  await Promise.all([look(), look(), look(), look()]);
+  if (!S.p) renderParties();
+}
+// A party page gets one quiet link to the others, and only when there are others.
+function renderOthers() {
+  const el = $('#others');
+  const n = S.p ? known().filter((p) => p.id !== S.p).length : 0;
+  el.hidden = !n;
+  if (n) region('others', GS.lang + n, () => fill(el, h('a', { class: 'link', href: GS.homePath() + '#parties' }, t('parties.others', { n }))));
 }
 
 function renderMain(el, m) {
@@ -231,7 +340,6 @@ function renderMain(el, m) {
   if (m === 'loading') return fill(el, h('p', {}, t(S.offline ? 'loading.retry' : 'loading')));
 
   if (m === 'landing') {
-    const last = store.get('gs:last');
     const title = field(t('start.party'), false, { placeholder: t('start.party.ph'), maxLength: 40, required: true });
     const name = field(t('start.name'), false, { placeholder: t('start.name.ph'), maxLength: 24, required: true, autocomplete: 'given-name' });
     const note = h('p', { class: 'note', role: 'status' }, t('start.note'));
@@ -251,10 +359,7 @@ function renderMain(el, m) {
         });
       },
     }, title, name, btn, note);
-    return fill(el,
-      h('h2', {}, t('start.title')),
-      last ? h('p', {}, h('a', { href: partyPath(last.id), class: 'link' }, t('start.back', { title: last.title }))) : null,
-      form);
+    return fill(el, h('h2', {}, t('start.title')), form);
   }
 
   if (m === 'missing') {
@@ -330,7 +435,7 @@ function renderMain(el, m) {
         await run(null, null, async () => {
           const out = await api('leave');
           S.creds = null;
-          store.del('gs:' + S.p);
+          forget(S.p);
           apply(out, true);
         });
       }, 'link'));
@@ -453,9 +558,7 @@ function renderHostDetails(el) {
     me.owner ? confirmButton(t('desk.delete'), t('desk.delete.ask'), t('desk.delete.yes'), async () => {
       await run(null, null, async () => {
         await api('destroy');
-        const last = store.get('gs:last');
-        if (last && last.id === S.p) store.del('gs:last');
-        store.del('gs:' + S.p);
+        forget(S.p);
         location.href = GS.homePath();
       });
     }, 'link') : null);
@@ -505,16 +608,19 @@ async function refresh() {
   try {
     const out = await api('state');
     S.offline = false;
-    if (S.creds) store.set('gs:last', { id: S.p, title: out.party.title });
     apply(out);
   } catch (e) {
-    if (e.code === 'no_party') { S.missing = true; S.data = null; render(true); }
+    // Only the server saying "no such party" drops the key. A bad connection never does.
+    if (e.code === 'no_party') { S.missing = true; S.data = null; forget(S.p); render(true); }
     else if (!S.data) { S.offline = true; render(); }
   }
 }
 GS.onLang(() => render(true));
 render();
 refresh();
+if (!S.p) checkParties();
+// Coming back to the home page with the Back button shows it as it was left, so look again.
+addEventListener('pageshow', (e) => { if (e.persisted && !S.p) { renderParties(); checkParties(); } });
 // Poll briskly while someone is around, then back off so an idle tab costs almost nothing.
 let tick = 0;
 let lastActive = Date.now();
@@ -528,5 +634,10 @@ setInterval(() => {
   const every = idle > 30 * 60e3 ? 40 : idle > 5 * 60e3 || drawn ? 4 : 1;
   if (tick % every === 0) refresh();
 }, 8000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { poke(); refresh(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  poke();
+  refresh();
+  if (!S.p && Date.now() - P.checked > 60e3) checkParties();
+});
 })();
