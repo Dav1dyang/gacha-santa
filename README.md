@@ -9,7 +9,7 @@ A free Secret Santa generator with a 3D capsule machine. Friends drop their name
 - No accounts, no app, no email needed. A party is a link.
 - Works for a group chat spread across cities and for a room full of people (the organizer can show a QR code).
 - English and Traditional Chinese, switchable in place. Adding a language is two small files.
-- Phone extras: tilt to roll the capsules, shake or twist to turn the crank, taps and haptics on the small parts.
+- Phone extras: tilt to roll the capsules, shake or twist to turn the crank, and on Android a small buzz for every button, machine part and outcome.
 - One static page, one serverless function, one JSON file per party. No framework, no database server.
 
 ## How a party works

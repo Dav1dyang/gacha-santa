@@ -6,6 +6,7 @@ const t = window.t;
 const GS = window.GS;
 const Gacha = window.Gacha;
 const COLORS = Gacha.colors;
+const buzz = Gacha.buzz; // phone buzz, by name (the names are in play.js). Only for what this person just did, never for news from the server.
 const $ = (s, r = document) => r.querySelector(s);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -133,8 +134,10 @@ async function copy(text, input) {
   try {
     await navigator.clipboard.writeText(text);
     toast(t('copied'));
+    buzz('yes');
   } catch {
     if (input) { input.focus(); input.select(); toast(t('copy.fail')); }
+    buzz('no');
   }
 }
 function linkRow(value, label) {
@@ -162,6 +165,7 @@ async function run(noteEl, btn, fn) {
   } catch (e) {
     if (noteEl) { noteEl.textContent = e.message; noteEl.className = 'note bad'; }
     else toast(e.message);
+    buzz('no');
     return false;
   } finally {
     if (btn) btn.disabled = false;
@@ -302,7 +306,7 @@ function partyRow(p) {
       h('span', { class: 'note' }, t(P.host[p.id] ? 'parties.forget.ask.host' : 'parties.forget.ask', { title })),
       h('button', {
         class: 'btn small go', type: 'button',
-        onclick: () => { forget(p.id); P.ask = null; renderParties(); const first = $('#parties a'); if (first) first.focus(); },
+        onclick: () => { forget(p.id); buzz('gone'); P.ask = null; renderParties(); const first = $('#parties a'); if (first) first.focus(); },
       }, t('parties.forget.yes')),
       h('button', { class: 'link', type: 'button', onclick: () => ask(false) }, t('cancel'))) : null);
 }
@@ -355,6 +359,7 @@ function renderMain(el, m) {
           keepPrivate();
           if (document.activeElement) document.activeElement.blur();
           apply(out, true);
+          buzz('thud'); // their capsule lands in the machine
           scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
         });
       },
@@ -385,6 +390,7 @@ function renderMain(el, m) {
           remember(out);
           if (document.activeElement) document.activeElement.blur();
           apply(out, true);
+          buzz('thud');
         });
       },
     }, name, wish, email, btn, note);
@@ -414,6 +420,7 @@ function renderMain(el, m) {
           S.data = out;
           el.dataset.sig = '';
           toast(t('saved'));
+          buzz('yes');
           render();
         });
       },
@@ -437,6 +444,7 @@ function renderMain(el, m) {
           S.creds = null;
           forget(S.p);
           apply(out, true);
+          buzz('gone');
         });
       }, 'link'));
   }
@@ -498,7 +506,7 @@ function renderHostInvite(el) {
       box.hidden = false;
       toggle.textContent = t('desk.qr.hide');
       toggle.setAttribute('aria-expanded', 'true');
-    } catch { toast(t('err.offline')); }
+    } catch { toast(t('err.offline')); buzz('no'); }
   };
   // Once names are drawn nobody new can join, so the QR code (an invitation to join) goes away; the link stays.
   const open = S.data.party.status === 'open';
@@ -518,7 +526,7 @@ function renderHostDraw(el) {
           h('div', { class: 'row' },
             h('button', {
               class: 'btn', type: 'button',
-              onclick: (e) => run(null, e.target, async () => { const out = await api('draw'); S.emailed = out.emailed || null; apply(out, true); }),
+              onclick: (e) => run(null, e.target, async () => { const out = await api('draw'); S.emailed = out.emailed || null; apply(out, true); buzz('draw'); }),
             }, t('desk.draw.yes')),
             h('button', { class: 'btn quiet', type: 'button', onclick: () => renderHostDraw(el) }, t('desk.draw.no'))));
       },
@@ -533,7 +541,7 @@ function renderHostDraw(el) {
     S.emailed && S.emailed.failed ? h('p', { class: 'note bad' }, t('desk.email.fail')) : null,
     h('button', { class: 'btn quiet', type: 'button', onclick: () => copy(msg) }, t('desk.announce')),
     confirmButton(t('desk.undo'), t('desk.undo.ask'), t('desk.undo.yes'), async () => {
-      await run(null, null, async () => { const out = await api('reset'); S.emailed = null; apply(out, true); });
+      await run(null, null, async () => { const out = await api('reset'); S.emailed = null; apply(out, true); buzz('yes'); });
     }, 'link'));
 }
 
@@ -552,6 +560,7 @@ function renderHostDetails(el) {
         if (document.activeElement) document.activeElement.blur();
         apply(out);
         toast(t('saved'));
+        buzz('yes');
       });
     },
   }, title, budget, date, h('div', { class: 'row' }, btn), note),
@@ -559,6 +568,7 @@ function renderHostDetails(el) {
       await run(null, null, async () => {
         await api('destroy');
         forget(S.p);
+        buzz('gone');
         location.href = GS.homePath();
       });
     }, 'link') : null);
@@ -568,18 +578,18 @@ function renderHostPeople(el) {
   const d = S.data;
   const others = d.players.filter((p) => p.id !== d.me.id);
   if (!others.length) return fill(el, h('p', {}, t('desk.people.empty')));
-  const act = (action, body) => run(null, null, async () => apply(await api(action, body), true));
+  const act = (action, body, feel) => run(null, null, async () => { apply(await api(action, body), true); buzz(feel); });
   fill(el, h('ul', { class: 'people' }, others.map((p) => {
     const rescue = S.rescue && S.rescue.pid === p.id ? S.rescue : null;
     return h('li', {},
       h('span', { class: 'n' }, p.name, p.host ? ` (${t('roster.host')})` : ''),
       h('div', { class: 'row flow-wrap' },
-        p.owner ? null : h('button', { class: 'btn small quiet', type: 'button', onclick: () => act('cohost', { target: p.id, on: !p.host }) }, t(p.host ? 'desk.cohost.off' : 'desk.cohost.on')),
+        p.owner ? null : h('button', { class: 'btn small quiet', type: 'button', onclick: () => act('cohost', { target: p.id, on: !p.host }, 'yes') }, t(p.host ? 'desk.cohost.off' : 'desk.cohost.on')),
         h('button', {
           class: 'btn small quiet', type: 'button',
-          onclick: () => run(null, null, async () => { const out = await api('relink', { target: p.id }); S.rescue = { pid: p.id, link: out.link }; apply(out, true); }),
+          onclick: () => run(null, null, async () => { const out = await api('relink', { target: p.id }); S.rescue = { pid: p.id, link: out.link }; apply(out, true); buzz('yes'); }),
         }, t('desk.relink')),
-        p.owner || d.party.status !== 'open' ? null : confirmButton(t('desk.kick'), t('desk.kick.ask', { name: p.name }), t('desk.kick.yes'), () => act('kick', { target: p.id }))),
+        p.owner || d.party.status !== 'open' ? null : confirmButton(t('desk.kick'), t('desk.kick.ask', { name: p.name }), t('desk.kick.yes'), () => act('kick', { target: p.id }, 'gone'))),
       rescue ? h('div', { class: 'field' },
         h('small', {}, t('desk.relink.help', { name: p.name })),
         linkRow(rescue.link, t('desk.relink.label', { name: p.name }))) : null);

@@ -27,6 +27,8 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   async function main() {
   async function person(label, opts) {
     const ctx = await browser.newContext({ deviceScaleFactor: 1, ...opts });
+    // Write down every buzz the page asks the phone for, so the checks can tell what a hand would have felt.
+    await ctx.addInitScript(() => { window.__buzz = []; Object.defineProperty(Navigator.prototype, 'vibrate', { configurable: true, value(p) { window.__buzz.push([].concat(p).join(',')); return true; } }); });
     const page = await ctx.newPage();
     pages.push([label, page]);
     page.on('pageerror', (e) => problems.push(`${label}: ${e.message}`));
@@ -34,6 +36,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
     return page;
   }
   const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  const felt = (page) => page.evaluate(() => window.__buzz.slice());
   const live = (page) => page.waitForSelector('#machine.live', { timeout: 60000 }); // software rendering in test machines is slow
   const snap = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
   const revealed = async (page) => {
@@ -172,6 +175,8 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await ben.waitForTimeout(700);
   await tapCapsule(ben);
   const benGot = await revealed(ben);
+  const benFelt = await felt(ben);
+  check('phone: the ratchet ticks and the capsule opening are felt', benFelt.includes('6') && benFelt.includes('40,60,90'), benFelt.join(' '));
   await snap(ben, 'e2e-phone-reveal');
   await ben.click('#stage-done');
   check('phone friend sees one name', ['Ana', '小西'].includes(benGot), benGot);
@@ -260,11 +265,13 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   const keys = () => dee.evaluate((ids) => ids.filter((id) => localStorage.getItem('gs:' + id)).length, made);
   await dee.reload({ waitUntil: 'networkidle' });
   await dee.waitForFunction(() => { const more = document.querySelector('#parties > .link'); return more && more.textContent.includes('4'); });
+  check('the page never buzzes before it is touched', (await felt(dee)).length === 0);
   check('parties joined before the list existed show up, three at a time', (await dee.locator('#parties li').count()) === 3 && (await dee.textContent('#parties')).includes('Old one'));
   check('a party that was deleted drops off, and its key with it', (await keys()) === 4 && !(await dee.textContent('#parties')).includes('Gone'));
   check('the old note of the last party is folded into the list', await dee.evaluate(() => localStorage.getItem('gs:last') === null));
   await dee.click('#parties > .link');
   check('"Show all" shows the rest', (await dee.locator('#parties li').count()) === 4);
+  check('phone: a press on the page is felt as one small tap', (await felt(dee)).join(' ') === '8', (await felt(dee)).join(' '));
   check('phone: no sideways scroll with a long party name in the list', await noOverflow(dee));
   await snap(dee, 'e2e-parties');
   // forgetting takes two steps
@@ -275,11 +282,30 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await dee.click('#parties li >> nth=0 >> .forget');
   await dee.click('#parties .asking .btn');
   check('"Yes, forget" removes the party and its key from this device', (await keys()) === 3 && (await dee.locator('#parties li').count()) === 3);
+  check('phone: letting a party go is felt', (await felt(dee)).includes('24,50,12'), (await felt(dee)).join(' '));
+  // a buzz in progress only gives way to a bigger one, so a button never cuts the reveal short
+  const order = await dee.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(250);
+    window.__buzz.length = 0;
+    window.Gacha.buzz('reveal'); window.Gacha.buzz('tap');
+    await wait(250);
+    window.Gacha.buzz('tap'); window.Gacha.buzz('reveal');
+    return window.__buzz.join(' ');
+  });
+  check('phone: a small buzz never cuts a big one short', order === '40,60,90 8 40,60,90', order);
   // a refused request is not proof that a party is gone
   await dee.route('**/api/santa', (route) => route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":{"code":"slow_down"}}' }));
   await dee.reload({ waitUntil: 'networkidle' });
   await dee.waitForTimeout(600);
   check('a refused or failed check never forgets a party', (await keys()) === 3 && (await dee.locator('#parties li').count()) === 3);
+  check('phone: trouble in the background is not felt', (await felt(dee)).length === 0);
+  // but a refusal of something the person just asked for is
+  await dee.fill('#main input >> nth=0', 'No luck');
+  await dee.fill('#main input >> nth=1', 'Dee');
+  await dee.click('#main form .btn');
+  await dee.waitForSelector('#main .note.bad');
+  check('phone: a refused request is felt as a double knock', (await felt(dee)).includes('18,40,18'), (await felt(dee)).join(' '));
   await dee.unroute('**/api/santa');
   // a party page has one quiet link to the others
   await dee.click('#parties li >> nth=0 >> a');
@@ -288,6 +314,15 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await dee.click('#others a');
   await dee.waitForSelector('#parties li');
   check('and that link leads back to the list', new URL(dee.url()).pathname === '/' && (await dee.locator('#parties li').count()) === 3);
+  // news from the server is seen and heard, never felt: a friend joining does not buzz this phone
+  await dee.click('#parties li >> nth=0 >> a');
+  await dee.waitForSelector('#roster .tag');
+  await dee.click('#roster .tag');
+  const oneTap = (await felt(dee)).join(' ');
+  const here = await dee.evaluate(() => location.pathname.slice(1) || new URLSearchParams(location.search).get('p'));
+  await dee.request.post(base + '/api/santa', { data: { action: 'join', p: here, name: 'Eve', wish: '', email: '' } });
+  await dee.waitForFunction(() => document.querySelectorAll('#roster .tag').length === 2, null, { timeout: 20000 });
+  check('phone: a friend joining is not felt on this phone', oneTap === '8' && (await felt(dee)).join(' ') === oneTap, `${oneTap} | ${(await felt(dee)).join(' ')}`);
 
   // ---------- deleting ----------
   await ana.click('#host details >> nth=0 >> summary');
