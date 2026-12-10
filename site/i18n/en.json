@@ -33,6 +33,7 @@
   "parties.forget.label": "Forget {title} in this browser",
   "parties.forget.ask": "Forget {title} in this browser? You'll still be in the party. Save your personal link so you can get back in. If you lose it, an organizer can make you a new one.",
   "parties.forget.ask.host": "Forget {title} in this browser? You'll still be an organizer. Save your personal link to get back to the organizer desk. If there's another organizer, they can make you a new link.",
+  "parties.forget.ask.unknown": "Forget {title} in this browser? You'll still be in the party. Save your personal link first so you can get back in.",
   "parties.forget.yes": "Yes, forget",
   "parties.others": "Your other party|Your {n} other parties",
   "loading": "Warming up the machine…",

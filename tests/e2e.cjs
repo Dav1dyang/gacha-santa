@@ -341,6 +341,17 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await dee.waitForFunction(() => document.querySelector('#roster .tag') && !document.querySelector('#roster .tag.me'), null, { timeout: 20000 });
   check('forgetting a party in one tab closes it in the others', await dee.evaluate((id) => !localStorage.getItem('gs:' + id), here));
 
+  // an old or mistyped personal link is only tried: it never costs this browser the key that works
+  const anaParty = new URL(ana.url()).pathname.slice(1) || new URL(ana.url()).searchParams.get('p');
+  const anaKey = () => ana.evaluate((id) => localStorage.getItem('gs:' + id), anaParty);
+  const goodKey = await anaKey();
+  const stale = await ana.context().newPage();
+  await stale.goto(ana.url().split('#')[0] + '#k=pzzzz.nope', { waitUntil: 'networkidle' });
+  await stale.waitForSelector('#roster .tag.me', { timeout: 20000 });
+  check('a bad personal link does not replace the key that works', goodKey && (await anaKey()) === goodKey && !stale.url().includes('#k='));
+  await stale.close();
+  await ana.bringToFront();
+
   // ---------- deleting ----------
   await ana.click('#host details >> nth=0 >> summary');
   await ana.click('#host-details .link');

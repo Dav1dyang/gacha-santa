@@ -33,6 +33,7 @@
   "parties.forget.label": "從這個瀏覽器移除「{title}」",
   "parties.forget.ask": "要從這個瀏覽器移除「{title}」嗎？你還在活動裡。先存好專屬連結，之後可以用它回來。如果弄丟了，可以請主揪給你新的連結。",
   "parties.forget.ask.host": "要從這個瀏覽器移除「{title}」嗎？你還是這場活動的主揪。先存好專屬連結，之後可以用它回到主揪專區。如果還有其他主揪，也可以請對方給你新的連結。",
+  "parties.forget.ask.unknown": "要從這個瀏覽器移除「{title}」嗎？你還在活動裡。先存好專屬連結，之後可以用它回來。",
   "parties.forget.yes": "確定移除",
   "parties.others": "你參加的另一場活動|你參加的其他 {n} 場活動",
   "loading": "扭蛋機暖機中…",
