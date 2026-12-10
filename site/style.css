@@ -274,7 +274,7 @@ details>div{display:grid; gap:.8rem; padding-top:.8rem}
   .faq details:nth-child(2){border-top:0}
 }
 .foot{text-align:center; font-size:.86rem; color:var(--soft); display:grid; gap:.3rem; padding:1.5rem 16px calc(2rem + env(safe-area-inset-bottom,0px))}
-.toast{position:fixed; left:50%; bottom:max(1.2rem,env(safe-area-inset-bottom,0px)); transform:translateX(-50%); z-index:60; background:var(--ink); color:var(--snow); font-weight:800; font-size:.9rem; padding:.55rem 1rem; border-radius:99px; animation:fade .2s both}
+.toast{position:fixed; left:50%; bottom:max(1.2rem,env(safe-area-inset-bottom,0px)); transform:translateX(-50%); z-index:60; background:var(--ink); color:var(--snow); font-weight:800; font-size:.9rem; padding:.55rem 1rem; border-radius:99px; animation:fade .2s both; pointer-events:none} /* a passing note, never a control: taps go through to whatever it covers */
 /* ---------- the tilt button: a little phone with a ball rolling inside shows what it is for ---------- */
 .tilt{display:flex; align-items:center; gap:.7rem; max-width:min(100%,21rem); padding:.5rem 1.1rem .5rem .8rem; border-radius:99px; border:1.5px solid var(--line); background:var(--paper); color:var(--ink);
   box-shadow:0 3px 0 var(--line); font:inherit; text-align:left; cursor:pointer; transition:transform .08s,box-shadow .08s}

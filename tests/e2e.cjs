@@ -136,6 +136,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   check('the home page lists his party and says his capsule is waiting', (await benHome.textContent('#parties li.ready')).includes('Friendsmas test') && (await benHome.textContent('#parties li.ready')).includes('capsule is waiting'));
   check('with one party there is no link to others', await ben.locator('#others').isHidden());
   await benHome.close();
+  await ben.bringToFront(); // the party page went to the background while the other tab was open, and a background machine stands still
   const dial = (await ben.evaluate(() => window.Gacha.points())).dial;
   const hint = ben.waitForSelector('.toast', { state: 'attached' }).then((n) => n.textContent());
   await ben.mouse.move(dial.x + 12, dial.y);
