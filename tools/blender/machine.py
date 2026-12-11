@@ -43,8 +43,21 @@ GX = W / 2 - 0.012
 BOARD_W, BOARD_H, BOARD_Y = 1.24, 1.6, BASE + LOW_H / 2 + 0.02
 BACK = -D / 2
 
-BODY, BODY_LO, BUTTER, MINT, CREAM, SNOW, PLUM = '#EF6567', '#CC323E', '#FAD86F', '#80DAAC', '#FFF1DE', '#FFF8EE', '#3B1F47'
-VENT = '#C94A52'
+BODY, MINT, CREAM, SNOW, PLUM = '#EF6567', '#80DAAC', '#FFF1DE', '#FFF8EE', '#3B1F47'
+# look B: warm white moulded plastic, a coral lid and dial ring, cream trim
+WHITE, WHITE_LO, CORAL, STEEL = '#EFE8DC', '#DDD3C4', '#EF7068', '#C9CCD2'
+VENT, PART_LINE, INSIDE = '#C9BCAA', '#CDBFAE', '#4A3A45'
+
+# the paper card that stands inside the front of the window, where a real machine shows what is in it
+CARD_W, CARD_H, CARD_X, CARD_GAP = 0.66, 0.8, -0.34, 0.035
+CARD_Y = SEAM + 0.04
+ARCH_W, ARCH_DROP = 0.22, 0.25  # the exit: half its width (and the radius of its round top), and how far its straight part hangs below the middle
+RING_IN, RING_OUT = 0.3, 0.45   # the coral ring the dial sits in
+LINE_Y = 1.625                  # the part line round the body
+SEAM_X = 0.66                   # the panel seam down the front, under the part line
+TRAY = (0.5, 0.27, 0.34)        # the scoop under the exit: width, how far it stands out, and the height of its rim
+SLIP = (0.24, 0.3)              # the paper slip on the front panel
+BAND = (0.3, 0.9, 0.4, 1.2)     # the name band on the side: its middle (z, y), its width and its height
 
 
 def dome(rx, rz, n, steps, low=-90.0, axis='z', at=(0, 0, 0)):
@@ -63,18 +76,19 @@ def body():
 
 
 def feet():
-    profile = [(0.07, 0.16), (0.054, 0.02), (0.05, 0.0), (0.042, -0.014), (0.03, -0.02), (0.0, -0.02)]  # a stubby peg with a rounded toe
+    profile = [(0.1, 0.16), (0.1, 0.03), (0.094, 0.006), (0.08, -0.012), (0.06, -0.02), (0.0, -0.02)]  # a stubby round foot with a soft edge
     out = []
-    for x, z in ((-0.62, 0.62), (0.62, 0.62), (-0.62, -0.62), (0.62, -0.62)):
+    for x, z in ((-0.6, 0.6), (0.6, 0.6), (-0.6, -0.6), (0.6, -0.6)):
         p = Piece()
-        p.loft(gs.revolve(profile, 12, 'y'))
+        p.loft(gs.revolve(profile, 14, 'y'))
         out.append(p.done('foot', move=(x, 0, z)))
     return gs.merged('feet', out)
 
 
 def chamber():
-    """The walls of the upper half (a U seen from above, open at the front for the clear shell) and the
-    flat cap on top. The back corners are true arcs, so they line up with the body's below them."""
+    """The walls of the upper half: a U seen from above, open at the front for the clear shell. The back
+    corners are true arcs, so they line up with the body's below them. With them, the band that closes
+    the top under the lid (the lid itself is in trim_coral())."""
     w, d, t, r, front = W / 2, D / 2, 0.1, 0.16, D / 2 - SHELL
     plan = [(-w, front)]  # (x, z), round the outside and back along the inside
     plan += [(-w + r + r * math.cos(a), -d + r + r * math.sin(a)) for a in (math.radians(180 + 90 * i / 6) for i in range(7))]
@@ -88,9 +102,8 @@ def chamber():
     p.loft([[(x, SEAM, z) for x, z in outer], [(x, SEAM, z) for x, z in inner]], closed=False, flat=True)
     walls = p.done('walls')
     p = Piece()
-    p.box(W + 0.14, 0.24, D + 0.44, 0.1, 5)
-    cap = p.done('cap', move=(0, SEAM + TOP_H + 0.1, 0.15))
-    return gs.merged('chamber', [walls, cap])
+    p.box(W + 0.03, 0.1, D + 0.03, 0.035, 3)
+    return gs.merged('chamber', [walls, p.done('collar', move=(0, SEAM + TOP_H + 0.02, 0))])
 
 
 def lining():
@@ -116,13 +129,25 @@ def bin_floor():
     def ring(r, drop):  # the same directions as the edge points, so the floor's faces fan out evenly
         return [(hx + r * (ex - hx) / math.hypot(ex - hx, ez - hz), y - drop, hz + r * (ez - hz) / math.hypot(ex - hx, ez - hz)) for ex, ez in edge]
     p = Piece()
-    p.loft([[(ex, y, ez) for ex, ez in edge], ring(0.3, 0), ring(0.25, 0.014), [(hx, y - 0.014, hz)]], flat=True, colors=['#F3B7B3', '#DC9A99', '#9C4450'])
+    p.loft([[(ex, y, ez) for ex, ez in edge], ring(0.3, 0), ring(0.25, 0.014), [(hx, y - 0.014, hz)]], flat=True, colors=['#F9E3DA', '#EBCBC0', '#9A6A68'])
     return p.done('bin_floor', solid=False, facing=(0, 1, 0), sharp=8)
+
+
+def z_card(y):
+    """How far forward the paper card stands at height y: the curve of the glass, a little way inside it."""
+    return WIN_Z + math.sqrt((WIN_R - CARD_GAP) ** 2 - (y - WIN_Y) ** 2)
+
+
+def arch(n=14):
+    """The outline of the exit, about its middle: straight sides under a round top, counter-clockwise from
+    the bottom left."""
+    return [(-ARCH_W, -ARCH_DROP), (ARCH_W, -ARCH_DROP)] + [(ARCH_W * math.cos(math.pi * i / n), ARCH_W * math.sin(math.pi * i / n)) for i in range(n + 1)]
 
 
 def flats():
     """Everything on the machine that is a flat patch of one plain color: the three air holes in the side,
-    the four vent slots in the back, and the dark insides of the door and the handle recess."""
+    the four vent slots in the back, the dark inside of the exit, and the part line that runs round the
+    body under the coin unit."""
     out = []
     def patch(outline, axis, color, facing, at):
         ring = [{'z': (u, v, 0), 'x': (0, v, u)}[axis] for u, v in outline]
@@ -134,14 +159,21 @@ def flats():
         patch(round_(0.04, 16), 'x', VENT, (1, 0, 0), (W / 2 + 0.001, 0.5, z))
     for i in range(4):
         patch(gs.rounded(0.62, 0.05, 0.025, 4, soft=False), 'z', VENT, (0, 0, -1), (0, SEAM + 0.5 + i * 0.13, BACK - 0.001))
-    patch(round_(0.21, 24), 'z', PLUM, (0, 0, 1), (CHUTE[0], CHUTE[1], FRONT - 0.027))
-    patch(round_(0.36, 24), 'z', '#D9505A', (0, 0, 1), (DIAL[0], DIAL[1], FRONT - 0.027))
+    patch(arch(), 'z', INSIDE, (0, 0, 1), (CHUTE[0], CHUTE[1] - 0.02, FRONT - 0.027))
+    line = gs.rounded(W + 0.004, D + 0.004, 0.162, 6, soft=False)  # the body's own outline, a hair outside it
+    p = Piece()
+    p.loft([[(x, LINE_Y - 0.006, z) for x, z in line], [(x, LINE_Y + 0.006, z) for x, z in line]], flat=True, color=PART_LINE)
+    out.append(p.done('part_line'))
+    p = Piece()
+    p.loft([[(SEAM_X - 0.005, 0.3, D / 2 + 0.001), (SEAM_X + 0.005, 0.3, D / 2 + 0.001)], [(SEAM_X - 0.005, LINE_Y, D / 2 + 0.001), (SEAM_X + 0.005, LINE_Y, D / 2 + 0.001)]], closed=False, flat=True, color=PART_LINE)
+    out.append(p.done('seam', solid=False, facing=(0, 0, 1)))
     return gs.merged('flats', out)
 
 
 def trim_cream():
     """The cream fittings that never move: the note board's backing plate, the long pill the coin unit
-    sits on, and the raised rings round the door and the handle. The rings are only the half that shows."""
+    sits on, the raised lip round the exit, the scoop tray under it (a real dish, open underneath where
+    nobody looks), and the two curved arrows that stand proud of the coral ring round the dial."""
     out = []
     soft = 0.02
     p = Piece()
@@ -151,15 +183,82 @@ def trim_cream():
     p = Piece()
     p.plate(gs.rounded(1.2 - 2 * soft, 0.44 - 2 * soft, 0.19, 6), 0.08, soft, back=False)
     out.append(p.done('pill', move=(0, SLOT[1], FRONT - 0.01)))
-    for (x, y), big, tube, n in ((CHUTE, 0.21, 0.045, 36), (DIAL, 0.36, 0.05, 44)):
+    cx, cy = CHUTE[0], CHUTE[1] - 0.02
+    path = [(cx - ARCH_W, cy - ARCH_DROP, FRONT - 0.02)] + [(cx + ARCH_W * math.cos(a), cy + ARCH_W * math.sin(a), FRONT - 0.02) for a in (math.pi - math.pi * i / 16 for i in range(17))] + [(cx + ARCH_W, cy - ARCH_DROP, FRONT - 0.02)]
+    p = Piece()
+    p.tube(path, 0.034, 8, (0, 0, 1))
+    out.append(p.done('exit_lip', sharp=70))
+    rim = gs.rounded(TRAY[0], TRAY[1], 0.1, 5, soft=False)  # seen from above: (x, z) about the tray's middle
+    def level(inset, y):
+        return [(x, y, -z) for x, z in gs.grow(rim, -inset)]
+    p = Piece()
+    p.loft([level(0.03, TRAY[2] - 0.13), level(0.0, TRAY[2] - 0.1), level(0.0, TRAY[2] - 0.02), level(0.012, TRAY[2]), level(0.036, TRAY[2] - 0.004),
+            level(0.06, TRAY[2] - 0.05), level(0.1, TRAY[2] - 0.075), [(0, TRAY[2] - 0.075, 0)]])
+    out.append(p.done('tray', move=(CHUTE[0], 0, D / 2 - 0.03 + TRAY[1] / 2)))
+    mid, top = (RING_IN + RING_OUT) / 2 + 0.01, FRONT + 0.003  # the arrows stand a little proud of the ring's face
+    for start in (2.72, 2.72 - math.pi):  # each runs clockwise: this way round
+        end = start - 1.15
         p = Piece()
-        p.loft(gs.revolve(gs.arc2(big, 0, tube, -20, 200, 8), n, 'z'))
-        out.append(p.done('ring', move=(x, y, FRONT - 0.02)))
+        p.tube([(DIAL[0] + mid * math.cos(a), DIAL[1] + mid * math.sin(a), top) for a in (start + (end - start) * i / 10 for i in range(11))], 0.021, 6, (0, 0, 1))
+        out.append(p.done('shaft', sharp=70))
+        ax, ay, tx, ty = math.cos(end), math.sin(end), math.sin(end), -math.cos(end)  # out from the middle, and the way it points
+        head = [(DIAL[0] + mid * ax + s * ax + f * tx, DIAL[1] + mid * ay + s * ay + f * ty) for s, f in ((0.062, -0.014), (-0.062, -0.014), (0.0, 0.1))]
+        p = Piece()
+        p.loft([[(x, y, top - 0.012) for x, y in head], [(x, y, top + 0.013) for x, y in head], [(sum(x for x, y in head) / 3, sum(y for x, y in head) / 3, top + 0.013)]], flat=True)
+        out.append(p.done('head'))
     return gs.merged('trim_cream', out)
 
 
+def trim_coral():
+    """The coral parts that never move: the lid, flush with the body so the window bulges out under it,
+    and the wide ring the dial sits in."""
+    p = Piece()
+    p.box(W + 0.05, 0.16, D + 0.05, 0.07, 4)
+    out = [p.done('lid', move=(0, SEAM + TOP_H + 0.14, 0))]
+    profile = [(RING_OUT + 0.02, 0.0)] + gs.arc2(RING_OUT, 0.015, 0.02, 0, 90, 4) + gs.arc2(RING_IN + 0.02, 0.015, 0.02, 90, 180, 4) + [(RING_IN, 0.0)]
+    p = Piece()
+    p.loft(gs.revolve(profile, 40, 'z'))
+    out.append(p.done('ring', move=(DIAL[0], DIAL[1], FRONT - 0.03)))
+    return gs.merged('trim_coral', out)
+
+
+def clear_trim():
+    """The clear holders for paper: the lip the display card stands behind, inside the front of the
+    window, and the little cover over the price slip on the coin unit."""
+    out = []
+    p = Piece()
+    p.tube([(CARD_X - CARD_W / 2 - 0.03, CARD_Y + 0.012, z_card(CARD_Y) + 0.022), (CARD_X + CARD_W / 2 + 0.03, CARD_Y + 0.012, z_card(CARD_Y) + 0.022)], 0.016, 8, (0, 1, 0))
+    out.append(p.done('card_lip', sharp=70))
+    soft = 0.006
+    p = Piece()
+    p.plate(gs.rounded(0.39 - 2 * soft, 0.21 - 2 * soft, 0.05, 5), 0.016, soft, back=False)
+    out.append(p.done('slip_cover', move=(0.14, SLOT[1], FRONT + 0.04)))
+    return gs.merged('clear_trim', out)
+
+
+def card_paper():
+    """The display card: a sheet of paper that follows the curve of the glass, with one top corner curling
+    toward you. Built about the middle of its bottom edge, where it stands on the lip, so the page can
+    slide it straight up and out and drop another in. Its UVs are the whole picture; the page paints it."""
+    def point(u, v):
+        y = v * CARD_H
+        curl = max(0.0, u - 0.7) * max(0.0, v - 0.72) / (0.3 * 0.28)
+        return ((u - 0.5) * CARD_W - 0.02 * curl * curl, y - 0.035 * curl * curl, z_card(CARD_Y + y) - z_card(CARD_Y) + 0.075 * curl * curl)
+    return gs.sheet('card_paper', 6, 10, point)
+
+
+def slip_paper():
+    """A little paper slip for the front panel, one corner lifting. Built about its middle; the page sticks
+    it on a touch crooked and paints it."""
+    def point(u, v):
+        lift = max(0.0, u - 0.6) * max(0.0, 0.4 - v) / (0.4 * 0.4)
+        return ((u - 0.5) * SLIP[0] - 0.012 * lift * lift, (v - 0.5) * SLIP[1] + 0.012 * lift * lift, 0.04 * lift * lift)
+    return gs.sheet('slip_paper', 4, 5, point)
+
+
 def screws():
-    """Four pan-head screws holding the note board on."""
+    """Pan-head screws: four holding the note board on at the back, four at the corners of the name band
+    on the side, two beside the seam down the front."""
     profile = [(0.028, 0.0), (0.028, 0.006), (0.024, 0.013), (0.015, 0.018), (0.0, 0.02)]
     out = []
     for sx in (-1, 1):
@@ -167,6 +266,13 @@ def screws():
             p = Piece()
             p.loft(gs.revolve(profile, 10, 'z'))
             out.append(p.done('screw', about_y=math.pi, move=(sx * (BOARD_W / 2 + 0.005), BOARD_Y + sy * (BOARD_H / 2 + 0.005), BACK - 0.03)))
+            p = Piece()
+            p.loft(gs.revolve(profile, 10, 'z'))
+            out.append(p.done('screw', about_y=math.pi / 2, move=(W / 2 - 0.004, BAND[1] + sy * (BAND[3] / 2 + 0.045), BAND[0] + sx * (BAND[2] / 2 - 0.04))))
+    for y in (0.36, LINE_Y - 0.09):
+        p = Piece()
+        p.loft(gs.revolve(profile, 10, 'z'))
+        out.append(p.done('screw', move=(SEAM_X + 0.05, y, D / 2 - 0.004)))
     return gs.merged('screws', out)
 
 
@@ -305,46 +411,46 @@ def return_btn():
 
 # ---------- the door ----------
 def door_flap():
-    """A shallow clear dome, hung from the hinge above it by the page."""
-    profile = [(0.0, 0.12 - 0.0597)] + [(0.24 * math.sin(f), 0.12 * math.cos(f) - 0.0597) for f in (1.05 * i / 7 for i in range(1, 8))]
+    """A tinted clear cover the shape of the exit, bulging a little, hung from the hinge above it by the
+    page. It stops short of the tray, so a capsule in the tray shows under it."""
+    n, w, cy, low = 14, ARCH_W - 0.008, -0.02, -0.215
+    edge = [(-w, low), (w, low)] + [(w * math.cos(math.pi * i / n), w * math.sin(math.pi * i / n)) for i in range(n + 1)]
+    mid = (0.0, -0.05)
+    rings = [[(mid[0] + (x - mid[0]) * k, cy + mid[1] + (y - mid[1]) * k, 0.06 * (1 - k * k)) for x, y in edge] for k in (1.0, 0.86, 0.62, 0.34)]
     p = Piece()
-    p.loft(gs.revolve(profile, 28, 'z'))
+    p.loft(rings + [[(mid[0], cy + mid[1], 0.06)]], flat=True)
     return p.done('door_flap', solid=False, facing=(0, 0, 1))
 
 
 def door_pull():
+    """The finger lip along the bottom edge of the flap."""
     p = Piece()
-    p.loft(dome(0.032, 0.06, 12, 6, axis='x'))
-    return p.done('door_pull')
+    p.tube([(-ARCH_W + 0.03, 0, 0), (ARCH_W - 0.03, 0, 0)], 0.024, 8, (0, 1, 0))
+    return p.done('door_pull', sharp=70)
 
 
 # ---------- the handle ----------
 def dial_knob():
-    """The knob and the little cap at its middle, built about the point the dial turns on. The face is
-    flat (the printed arrows lie on it) and the edge swells into a rounded rim."""
-    rim = gs.arc2(0.265, 0.06, 0.038, -58, 128, 6)
-    rings = gs.revolve([(0.285, -0.03)] + rim + [(0.0, 0.09)], 44, 'z')
+    """The knob, built about the point the dial turns on. The face is flat and the edge swells into a
+    rounded rim."""
+    rim = gs.arc2(0.25, 0.06, 0.038, -58, 128, 6)
+    rings = gs.revolve([(0.27, -0.03)] + rim + [(0.0, 0.09)], 44, 'z')
     p = Piece()
     p.loft(rings[:-1])
     p.loft(rings[-2:], flat=True)  # the face is laid out flat, so the grain does not pinch toward the middle
-    knob = p.done('knob')
-    p = Piece()
-    p.loft(dome(0.05, 0.03, 14, 5, low=-40, at=(0, 0, 0.27)))
-    return gs.merged('dial_knob', [knob, p.done('cap')])
+    return p.done('dial_knob')
 
 
 def dial_grip():
-    """The bar you turn it by: a fat pill lying across the knob."""
-    ends = [(0.09 * math.cos(math.radians(a)), 0.09 * math.sin(math.radians(a))) for a in (-90 + 90 * i / 4 for i in range(5))]
-    profile = [(0.0, -0.27)] + [(r, -0.18 + h) for r, h in ends[1:]] + [(r, 0.18 - h) for r, h in reversed(ends[1:])] + [(0.0, 0.27)]
+    """The bar you turn it by: a chunky block with soft edges, standing across the knob."""
     p = Piece()
-    p.loft(gs.revolve(profile, 14, 'x', at=(0, 0, 0.17)))
-    return p.done('dial_grip')
+    p.box(0.53, 0.17, 0.2, 0.07, 4)
+    return p.done('dial_grip', move=(0, 0, 0.16))
 
 
 def dial_glow():
     p = Piece()
-    p.loft(gs.revolve(gs.arc2(0.435, 0, 0.022, 0, 360, 6), 40, 'z'))
+    p.loft(gs.revolve(gs.arc2(RING_OUT + 0.035, 0, 0.022, 0, 360, 6), 40, 'z'))
     return p.done('dial_glow', sharp=75)
 
 
@@ -369,13 +475,18 @@ def build(coll):
     """Make every part, each hanging from an empty that stands where the page puts it. Returns the mesh
     objects by name."""
     m = gs.material
-    red = m('clay_red', BODY, roughness=0.82, sheen=0.7, sheen_roughness=0.55)
-    cream = m('clay_cream', CREAM, roughness=0.82, sheen=0.7, sheen_roughness=0.55)
-    snow = m('clay_snow', SNOW, roughness=0.82, sheen=0.7, sheen_roughness=0.55)
+    clay = dict(roughness=0.82, sheen=0.7, sheen_roughness=0.55)
+    white = m('satin_white', WHITE, roughness=0.5, coat=0.3, coat_roughness=0.35)
+    coral = m('satin_coral', CORAL, roughness=0.5, coat=0.3, coat_roughness=0.35)
+    red = m('clay_red', BODY, **clay)  # the hat stays Santa red
+    cream = m('clay_cream', CREAM, **clay)
+    snow = m('clay_snow', SNOW, **clay)
     fur = m('fuzz_snow', SNOW, roughness=1.0, sheen=1.0, sheen_roughness=0.8)
-    butter = m('satin_butter', BUTTER, roughness=0.42, coat=0.35, coat_roughness=0.4)
+    steel = m('satin_steel', STEEL, roughness=0.35, metallic=0.6)
     glass = m('glass', '#E9EDFF', roughness=0.05, alpha=0.16)
-    pale = m('lining', '#F6C6C2', roughness=1.0)
+    clear = m('clear', '#FFFFFF', roughness=0.05, alpha=0.3)
+    paper = m('paper', '#FFFDF8', roughness=1.0)
+    pale = m('lining', '#F8D9CF', roughness=1.0)
     made = {}
     root = gs.empty('machine', coll)  # the page's "rig": turn this and the whole machine turns
 
@@ -386,22 +497,28 @@ def build(coll):
         made[name] = gs.put(name, mesh, coll, material, hold(name + '_at', at, parent))
         return made[name]
 
-    part('body', body(), red, (0, BASE + LOW_H / 2, 0))
-    part('feet', feet(), m('clay_red_dark', BODY_LO, roughness=0.82, sheen=0.7, sheen_roughness=0.55))
-    part('chamber', chamber(), red)
+    part('body', body(), white, (0, BASE + LOW_H / 2, 0))
+    part('feet', feet(), m('satin_white_dark', WHITE_LO, roughness=0.5, coat=0.3, coat_roughness=0.35))
+    part('chamber', chamber(), white)
     part('lining', lining(), pale)
     part('bin_floor', bin_floor(), m('floor', '#FFFFFF', roughness=1.0, vertex_color=True))
     part('flats', flats(), m('print', '#FFFFFF', roughness=1.0, vertex_color=True))
     part('trim_cream', trim_cream(), cream)
-    part('screws', screws(), butter)
+    part('trim_coral', trim_coral(), coral)
+    part('clear_trim', clear_trim(), clear)
+    part('screws', screws(), steel)
+    card = part('card_paper', card_paper(), paper, (CARD_X, CARD_Y, z_card(CARD_Y)))
+    card.parent.rotation_euler = (0, 0.03, 0)  # a touch crooked (the page's turn about z is Blender's about -y)
+    slip = part('slip_paper', slip_paper(), paper, (-0.5, 1.02, D / 2 + 0.003))
+    slip.parent.rotation_euler = (0, -0.09, 0)
     part('lamp_seat', lamp_seat(), snow, (-0.42, SLOT[1], FRONT + 0.03))
     part('lamp', lamp(), m('lamp', SNOW, roughness=0.4), (-0.42, SLOT[1], FRONT + 0.045))
-    part('funnel', funnel(), butter, (SLOT[0], SLOT[1], FRONT + 0.04))
-    part('return_btn', return_btn(), m('clay_mint', MINT, roughness=0.82, sheen=0.7, sheen_roughness=0.55), (0.44, SLOT[1], FRONT + 0.035))
+    part('funnel', funnel(), steel, (SLOT[0], SLOT[1], FRONT + 0.04))
+    part('return_btn', return_btn(), m('clay_mint', MINT, **clay), (0.44, SLOT[1], FRONT + 0.035))
 
-    on_cap = hold('lock_at', (0.52, SEAM + TOP_H + 0.1, D / 2 + 0.38))
+    on_cap = hold('lock_at', (0.52, SEAM + TOP_H + 0.14, D / 2 + 0.03))  # on the front edge of the lid
     on_cap.rotation_euler = (math.pi / 2, 0, 0)  # laid on its back, face to the front
-    made['lock'] = gs.put('lock', lock(), coll, butter, on_cap)
+    made['lock'] = gs.put('lock', lock(), coll, steel, on_cap)
     made['lock_keyhole'] = gs.put('lock_keyhole', lock_keyhole(), coll, m('plum', PLUM, roughness=1.0), on_cap)
 
     shell = hold('shell', (0, WIN_Y, 0))
@@ -416,12 +533,12 @@ def build(coll):
     made['hat_trim'] = gs.put('hat_trim', hat_trim(), coll, fur, hat)
 
     hinge = hold('door_hinge', (CHUTE[0], CHUTE[1] + 0.18, FRONT + 0.01))
-    part('door_flap', door_flap(), m('door', '#FFFFFF', roughness=0.08, coat=1.0, alpha=0.28), (0, -0.18, 0), hinge)
-    part('door_pull', door_pull(), snow, (0, -0.34, 0.04), hinge)
+    part('door_flap', door_flap(), m('door', '#C9B8C4', roughness=0.08, coat=1.0, alpha=0.4), (0, -0.18, 0), hinge)
+    part('door_pull', door_pull(), cream, (0, -0.41, 0.012), hinge)
 
     dial = hold('dial', (DIAL[0], DIAL[1], FRONT))
     made['dial_knob'] = gs.put('dial_knob', dial_knob(), coll, snow, dial)
-    made['dial_grip'] = gs.put('dial_grip', dial_grip(), coll, m('clay_butter', BUTTER, roughness=0.6, sheen=0.7, sheen_roughness=0.55), dial)
+    made['dial_grip'] = gs.put('dial_grip', dial_grip(), coll, cream, dial)
     part('dial_glow', dial_glow(), m('glow', '#FFF2B8', roughness=1.0, emission='#FFF2B8', emission_strength=1.0), (DIAL[0], DIAL[1], FRONT + 0.005))
 
     part('coin', coin(), m('gold', '#FFD35A', roughness=0.38, metallic=0.35, coat=0.4), (1.3, 0.3, 0.5))  # set down beside the machine; the page flies it about

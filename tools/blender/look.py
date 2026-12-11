@@ -193,7 +193,7 @@ def machine_shots(sc, coll, folder):
         if ob.type == 'LIGHT':
             ob.hide_render = False
     for mat in bpy.data.materials:  # a face that points the wrong way shows up as a hole
-        if mat.get(gs.MARK) and mat.name[len(gs.PREFIX):] not in ('glass', 'bead', 'door', 'lining'):
+        if mat.get(gs.MARK) and mat.name[len(gs.PREFIX):] not in ('glass', 'bead', 'door', 'lining', 'clear', 'paper'):
             mat.use_backface_culling = True
     root = gs.made(bpy.data.objects, 'machine')
     views = (('front', -0.36, (0, 0, 2.1), 4.7, (1300, 1800)), ('back', math.pi - 0.36, (0, 0, 2.1), 4.7, (1300, 1800)),
@@ -207,7 +207,7 @@ def machine_shots(sc, coll, folder):
         root.rotation_euler = (0, 0, turn)
         aim(sc, center, width, size, tilt=11.0)
         shot(sc, os.path.join(folder, 'machine-%s-topology.png' % name))
-    for name in ('body', 'trim_cream', 'dial_knob', 'hat_cone', 'funnel', 'bin_floor'):
+    for name in ('body', 'trim_cream', 'trim_coral', 'card_paper', 'dial_knob', 'hat_cone', 'funnel', 'bin_floor'):
         uv_sheet(os.path.join(folder, 'machine-uv-%s.png' % name), gs.made(bpy.data.meshes, name), size=768)
 
 

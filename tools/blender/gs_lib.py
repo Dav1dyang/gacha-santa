@@ -218,6 +218,25 @@ def lathe(name, profile, seg, uv, radius=None, close_seam=False, sharp=(), color
     return mesh
 
 
+def sheet(name, nu, nv, point):
+    """A bent rectangle of paper, nu quads across and nv up. point(u, v) gives a place in the site's axes
+    for u and v from 0 to 1. Its UVs are the whole picture (u across, v up), so the page can paint it."""
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.verify()
+    grid = [[bm.verts.new(site(point(i / nu, j / nv))) for i in range(nu + 1)] for j in range(nv + 1)]
+    for j in range(nv):
+        for i in range(nu):
+            corners = ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))
+            face = bm.faces.new([grid[b][a] for a, b in corners])
+            face.smooth = True
+            for loop, (a, b) in zip(face.loops, corners):
+                loop[uvl].uv = (a / nu, b / nv)
+    mesh = own(bpy.data.meshes.new(PREFIX + name))
+    bm.to_mesh(mesh)
+    bm.free()
+    return mesh
+
+
 def join(name, meshes):
     """Merge several meshes into one (same material, one draw call on the page)."""
     bm = bmesh.new()
