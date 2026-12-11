@@ -671,10 +671,13 @@ if (S.p && k) {
   S.creds = store.get('gs:' + S.p);
 }
 if (S.p) keepPrivate();
-async function refresh() {
+async function refresh(quick) {
   if (!S.p || S.missing) return;
   try {
-    const out = await api('state');
+    // On the quick poll, saying which revision is on screen lets the server answer from what it remembers when
+    // nothing is newer. Every other question (the first, a slow poll, coming back to the tab) says nothing and
+    // is answered from storage, so the most a change made elsewhere can be late by is one quick tick.
+    const out = await api('state', { have: quick && S.data ? S.data.rev : undefined });
     S.offline = false;
     apply(out);
   } catch (e) {
@@ -723,7 +726,7 @@ setInterval(() => {
   const idle = Date.now() - lastActive;
   const drawn = S.data && S.data.party.status === 'drawn';
   const every = idle > 30 * 60e3 ? 40 : idle > 5 * 60e3 || drawn ? 4 : 1;
-  if (tick % every === 0) refresh();
+  if (tick % every === 0) refresh(every === 1);
 }, 8000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;

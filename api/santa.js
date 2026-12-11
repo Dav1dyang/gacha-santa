@@ -145,11 +145,13 @@ function view(game, me) {
       : null,
     match,
     emailEnabled: emailEnabled(),
+    // How many times the stored party has changed. A page sends it back when it asks again (see state).
+    rev: game.rev || 0,
   };
 }
 
-async function load(id) {
-  const cur = await readGame(id);
+async function load(id, opts) {
+  const cur = await readGame(id, opts);
   if (!cur) fail(404, 'no_party', 'We could not find that party. Check the link.');
   return cur;
 }
@@ -278,10 +280,22 @@ const actions = {
     return { pid: player.id, token, ...view(game, player) };
   },
 
+  // An open page asks this every few seconds, and says which revision it is showing (have). Then the answer
+  // may come from this instance's memory of the party when that is at least as new (lib/store.js), which
+  // saves a storage read. Who is asking is still worked out for every request, from the key it sends.
   async state(b) {
-    const { data: game } = await load(partyId(b.p));
-    const me = findMe(game, b.pid, b.token);
-    return { ...view(game, me), authFailed: Boolean(b.pid && !me) };
+    const id = partyId(b.p);
+    let cur = await load(id, { have: b.have });
+    let me = findMe(cur.data, b.pid, b.token);
+    let out = view(cur.data, me);
+    // Two things are only ever said from storage, never from a remembered copy: who somebody is giving to,
+    // and that a key has failed (a browser lets go of a key it is told has failed).
+    if (cur.remembered && (out.match || (b.pid && !me))) {
+      cur = await load(id);
+      me = findMe(cur.data, b.pid, b.token);
+      out = view(cur.data, me);
+    }
+    return { ...out, authFailed: Boolean(b.pid && !me) };
   },
 
   async join(b, ctx) {
