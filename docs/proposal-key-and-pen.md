@@ -400,7 +400,8 @@ does:
 This site is small, so the first rows are the likely ones. If it were asked from many regions and many kinds
 of browser between every two changes, a machine changed as often as the allowance lets it would use up the
 reads. That is a reason for the tighter of the two allowances, and for counting the kinds on the first
-deploy.
+deploy. The table further up, with its 6% and 29%, is for a month in which nothing changes. Its worst case
+(all 19 regions, five kinds in each, 95 copies) would be far over at 252 changes: 26,790 reads.
 
 The day was chosen as if that deletion never worked, for three reasons. It has not been seen working: nothing
 was deployed, and it cannot be tried on a preview, because previews share storage with the real site. A change
