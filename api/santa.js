@@ -757,10 +757,11 @@ export default async function handler(req, res) {
         // Every visitor's page asks this, so the network keeps the answer for a day and storage is read rarely.
         // An address with "look" in it is answered only in its one plain spelling, and this is settled before
         // anything else is looked at. Any other spelling would be one more copy at the network and one more read
-        // of storage, and so would a request the network never keeps a copy for (one that carries a login).
+        // of storage, and so would a request the network never keeps a copy for (one that carries a login header,
+        // even an empty one). The address is judged as it was sent, not only as it was parsed.
         // This keeps mistakes and stray links from costing reads. It does not stop somebody who means to.
         const sent = typeof req.url === 'string' && req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : null;
-        if (asked.look !== '1' || Object.keys(asked).length !== 1 || (sent !== null && sent !== 'look=1') || req.headers.authorization) {
+        if (asked.look !== '1' || Object.keys(asked).length !== 1 || sent !== 'look=1' || Object.hasOwn(req.headers, 'authorization')) {
           fail(400, 'bad_request', 'Ask for ?look=1 and nothing else.');
         }
         const { answer, fresh, stale } = await lookView();

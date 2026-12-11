@@ -194,7 +194,8 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const spellings = ['look=1&x=7', 'look=2', 'look=', 'look', 'look=%31', '%6cook=1', 'look=1&', '&look=1', 'look=1&look=1',
     'look=1&door=1', 'door=1&look=1', 'wall=1&look=1', 'look=1&wall=1', 'selftest=local&look=1'].map((q) => ({ url: `/api/santa?${q}` }));
   const untouched = await touches(async () => {
-    for (const ask of [...spellings, { query: { look: ['1', '1'] } }, { query: { look: '1', door: '1' } }, { url: '/api/santa?look=1', headers: { authorization: 'Bearer anything' } }]) {
+    const logins = ['Bearer anything', ''].map((authorization) => ({ url: '/api/santa?look=1', headers: { authorization } }));
+    for (const ask of [...spellings, { query: { look: ['1', '1'] } }, { query: { look: '1', door: '1' } }, { query: { look: '1' } }, ...logins]) {
       const r = await call('GET', ask);
       oddOnes = oddOnes && r.status === 400 && r.data.error.code === 'bad_request' && r.headers['cache-control'] === 'no-store';
     }
@@ -378,11 +379,11 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   check('and ends five seconds after it', stillEarly && same((await set('198.51.111.2', 'lamp', 'amber')).data, { lamp: 'amber', cap: 'star' }));
   await plant({ lamp: 'butter', cap: 'heart', at: Date.now() + 10 * MIN, pin: true });
   const tenAhead = await lookNow();
-  await plant({ lamp: 'butter', cap: 'heart', at: Date.now() + DAY, pin: true });
+  await plant({ lamp: 'butter', cap: 'heart', at: Date.now() + DAY, pin: true, full: Date.now() + 30 * HOUR });
   const dayAhead = await look();
   check('a time a day ahead is not believed: the look reads as never set', same(tenAhead, { lamp: 'butter', cap: 'heart', pinned: true }) && same(dayAhead.data, { lamp: 'off', cap: 'dome' }) && dayAhead.headers['cache-control'] === LOOK_CACHE);
   const overIt = await set('198.51.111.3', 'cap', 'dish');
-  check('and the next choice simply replaces it', same(overIt.data, { lamp: 'off', cap: 'dish' }) && same((await stored()).look, { lamp: 'off', cap: 'dish', at: Date.now(), full: Date.now() + 3 * HOUR }));
+  check('and the next choice simply replaces it, allowance time and all', same(overIt.data, { lamp: 'off', cap: 'dish' }) && same((await stored()).look, { lamp: 'off', cap: 'dish', at: Date.now(), full: Date.now() + 3 * HOUR }));
 
   // After a change the network is told to drop its copies of the read. On Vercel the function finds the way to
   // do that in a request context under this name; here a stand-in records what it is asked.
@@ -486,6 +487,16 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const nextBack = await turn(17, 'cap', 'star');
   check('one comes back three hours after the first was taken, and one more three hours after that', refused(notYet, 'machine_resting') && same(oneBack.data, { lamp: 'pink', cap: 'dome' })
     && refused(onlyOne, 'machine_resting') && same(nextBack.data, { lamp: 'pink', cap: 'star' }));
+  // Two different changes reach storage in the same instant, and there is one left. The conditional write puts
+  // them in order, the second is judged again against what the first left, and it is the allowance that
+  // refuses it.
+  until(burst + 9 * HOUR);
+  let lastTwo = [];
+  const lastWrites = await writes(async () => { lastTwo = await Promise.all([turn(21, 'lamp', 'amber'), turn(22, 'cap', 'heart')]); });
+  const lastWon = lastTwo.find((r) => r.status === 200);
+  check('two at the same instant for the last one: one is taken, one write, and the other is told the machine is resting', lastTwo.map((r) => r.status).sort().join() === '200,429'
+    && refused(lastTwo.find((r) => r.status === 429), 'machine_resting') && lastWrites === 1 && (await full()) === burst + 45 * HOUR && same(await lookNow(), lastWon.data)
+    && (same(lastWon.data, { lamp: 'amber', cap: 'star' }) || same(lastWon.data, { lamp: 'pink', cap: 'heart' })));
   // A time for the allowance that no honest clock could have written is not believed, so a bad value in
   // storage can never lock the machine. Up to ten minutes of difference between clocks is honest.
   later(6 * SEC);
@@ -499,6 +510,9 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const notANumber = await turn(20, 'lamp', 'butter');
   check('an allowance time further off than an honest clock could put it is not believed', refused(aheadButHonest, 'machine_resting') && same(notBelieved.data, { lamp: 'amber', cap: 'dome' })
     && startedOver && same(notANumber.data, { lamp: 'butter', cap: 'dome' }) && (await full()) === Date.now() + 3 * HOUR);
+  await plant({ lamp: 'pink', cap: 'star', at: Date.now() - 60 * DAY, full: Date.now() + 30 * HOUR });
+  const lapsedWithIt = await turn(23, 'cap', 'heart');
+  check('a look that has lapsed takes its allowance time with it', same(lapsedWithIt.data, { lamp: 'off', cap: 'heart' }) && (await full()) === Date.now() + 3 * HOUR);
   // The sum the design file gives, tried: somebody asks for a change every ten minutes for 30 days, each time
   // from another network and each time for something that is not there yet.
   later(30 * DAY);
