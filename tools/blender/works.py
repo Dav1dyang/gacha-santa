@@ -40,6 +40,7 @@ PLACES = {
     'bell': (0.4125, 1.87, 0.13),
     'loose_screw': (0.075, 1.44, 0.11),
     'switch': (-0.3475, 1.9475, 0.15),   # the seat on the switch, where the cap in use sits
+    'switch_plug': (-0.455, 1.9475, 0.095),  # the tip of the switch's plug, in the switch's left side
     'seat_dome': (-0.1125, 1.9475, 0.08),  # where each cap waits in the tray while another is in use
     'seat_star': (0.1225, 1.9475, 0.08),
     'seat_heart': (-0.3475, 1.7125, 0.08),
@@ -117,7 +118,7 @@ def bay_liner():
 # ---------- the fittings that never move ----------
 def bay_fittings():
     """Everything screwed to the bay that stays put, in one mesh, its colors painted on: the tray the spare
-    caps sit in, with the switch at its head and the switch's wire and plug; the rail the coin rides down
+    caps sit in, with the switch at its head and the switch's wire; the rail the coin rides down
     and the plate behind it; the dish the loose screw lies in; the bar the sockets stand on; the holder
     of the bay's light; the pins the gears and the pawl turn on; the hook the bell hangs from; and the
     two rubber rings where wires leave the bay."""
@@ -137,9 +138,6 @@ def bay_fittings():
     p = Piece()
     p.box(0.215, 0.215, sw - 0.04, 0.035, 2)
     out.append(p.done('switch', move=(su, sv, 0.04 + (sw - 0.04) / 2), color=CORAL))
-    p = Piece()  # the switch's plug: the fat collar its wire goes in by
-    p.loft(gs.revolve([(0.0, 0.0), (0.04, 0.0), (0.04, -0.035), (0.026, -0.05), (0.0, -0.05)], 8, 'x'))
-    out.append(p.done('switch_plug', move=(su - 0.1075, sv, 0.095), color=SNOW))
     ring = (su - 0.1525, sv - 0.4475)  # where its wire leaves the bay, below the tray's corner
     wire = curve(((su - 0.1575, sv, 0.095), (su - 0.18, sv - 0.04, 0.095), (su - 0.18, sv - 0.25, 0.09), (su - 0.175, sv - 0.39, 0.06), (*ring, 0.0)), 12)
     p = Piece()
@@ -234,6 +232,14 @@ def plug():
     p = Piece()
     p.loft(gs.revolve([(0.0, 0.0), (0.03, 0.0), (0.03, 0.05), (0.085, 0.055), (PLUG / 2, 0.078), (PLUG / 2, 0.17), (0.09, 0.215), (0.055, 0.245), (0.038, PLUG_TALL), (0.0, PLUG_TALL)], 12, 'y'))
     return p.done('plug')
+
+
+def switch_plug():
+    """The button switch's plug: the collar its wire goes in by, pushed into the switch's side. Built about
+    its tip, lying on its side. It is small: what a finger pulls is the cap, and this can pop with it."""
+    p = Piece()
+    p.loft(gs.revolve([(0.0, 0.0), (0.04, 0.0), (0.04, -0.035), (0.026, -0.05), (0.0, -0.05)], 8, 'x'))
+    return p.done('switch_plug')
 
 
 def lamp_wire():
@@ -380,7 +386,9 @@ def build(coll, machine_parts):
     for name in PLACES:  # the page draws the one socket five times, each in its lamp color; here the other four are for looking at
         if name.startswith('socket_') and name != 'socket_off':
             gs.put(name + '_seen', first.data, coll, None, gs.empty(name + '_seen_at', coll, gs.site(PLACES[name]), bay))
-    part('plug', plug(), m('works_plug', SNOW, **satin), PLACES['plug'])
+    snow = m('works_plug', SNOW, **satin)
+    part('plug', plug(), snow, PLACES['plug'])
+    part('switch_plug', switch_plug(), snow, PLACES['switch_plug'])
     part('lamp_wire', lamp_wire(), m('works_wire', PLUM, roughness=0.6))
     for name, tone in (('gear_big', CORAL), ('gear_mid', '#FAD86F'), ('gear_small', '#9FB4F7')):
         place = PLACES[name]

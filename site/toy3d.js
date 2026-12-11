@@ -24,7 +24,7 @@ export const SHAPES = [
 ];
 // WORKS names the shapes behind the service door. They come in a second file, /works.glb, which nobody
 // fetches until a door is about to open. Like the first, it is refused whole if it lacks a shape.
-export const WORKS = ['bay_liner', 'bay_fittings', 'bay_bulb', 'socket', 'plug', 'lamp_wire', 'gear_big', 'gear_mid', 'gear_small', 'pawl', 'bell', 'loose_screw', 'latch', 'key', 'key_ring'];
+export const WORKS = ['bay_liner', 'bay_fittings', 'bay_bulb', 'socket', 'plug', 'switch_plug', 'lamp_wire', 'gear_big', 'gear_mid', 'gear_small', 'pawl', 'bell', 'loose_screw', 'latch', 'key', 'key_ring'];
 const shapes = new Map();
 export const loadModels = (bytes) => readShapes(bytes, SHAPES, 'models.glb');
 export const loadWorks = (bytes) => readShapes(bytes, WORKS, 'works.glb');
@@ -1252,6 +1252,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     bell: [0.4125, 1.87, 0.13],
     loose_screw: [0.075, 1.44, 0.11],
     switch: [-0.3475, 1.9475, 0.15], // the seat on the switch, where the cap in use sits
+    switch_plug: [-0.455, 1.9475, 0.095], // the tip of the switch's plug, in the switch's left side
     seat_dome: [-0.1125, 1.9475, 0.08], // where each cap waits in the tray while another is in use
     seat_star: [0.1225, 1.9475, 0.08],
     seat_heart: [-0.3475, 1.7125, 0.08],
@@ -1286,7 +1287,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     halo.material.blending = THREE.AdditiveBlending;
     set(halo, [PLACES.bell[0], 2.02, 0.31]);
     for (const [name, color] of Object.entries(LAMP_COLORS)) seen['socket_' + name] = set(part('socket', satin(color, { vertexColors: true, ...warm }), false), PLACES['socket_' + name]);
-    seen.plug = set(part('plug', satin(SNOW, warm), false), PLACES.plug);
+    const snow = satin(SNOW, warm);
+    seen.plug = set(part('plug', snow, false), PLACES.plug);
+    set(part('switch_plug', snow, false), PLACES.switch_plug);
     set(part('lamp_wire', satin(PLUM, { roughness: 0.6, clearcoat: 0 }), false));
     seen.gear_big = set(part('gear_big', satin(0xffffff, { vertexColors: true, ...warm }), false), PLACES.gear_big); // coral, its ratchet a shade darker: painted on in Blender
     seen.gear_mid = set(part('gear_mid', satin(0xfad86f, warm), false), PLACES.gear_mid);
