@@ -79,7 +79,9 @@ Rules for both:
   is always in a state somebody plugged in on purpose, even if a tab is closed with a wire in the hand.
 - Last one to plug in wins. As built: the whole site takes one change every five seconds. Two people at the
   same instant are put in order by the same conditional write the party sign-ups use; the first is taken and
-  the second is asked to wait, and the page tries again when the door closes.
+  the second is asked to wait, and the page tries again when the door closes. The whole site also has an
+  allowance of changes (part 13): once it is spent, a change is refused until one comes back, at most three
+  hours later.
 - None of it can change how anybody's reveal works. A reveal in progress never changes color mid-way: a new
   setting is picked up only while the machine is idle.
 
@@ -195,7 +197,7 @@ Nothing tells them how to get one.
 | Plug let go over nothing | It drifts back on its wire. |
 | Plug pushed at the wrong kind of socket | It wobbles, pops out, and returns. No message. |
 | Two people change the lamp in the same second | As built: the first is taken. The second is told "Give the machine a minute", keeps the plug where they put it on their own screen, and is tried again on closing. (As first written, both were accepted in order. That cannot hold together with the next row, and the brake is the rule that was built.) |
-| Someone keeps flipping the settings | A limit per network (10 changes in 10 minutes) and one change every five seconds site-wide. Past it: "Give the machine a minute." The plug stays where they put it on their own screen and is tried again on closing. As built, the limit per network counts tries: an ask that was told to wait, or that chose what was already there, counts too. Neither limit keeps the site inside the free plan. See "What a change costs" in part 13. |
+| Someone keeps flipping the settings | A limit per network (10 changes in 10 minutes) and one change every five seconds site-wide. Past it: "Give the machine a minute." The plug stays where they put it on their own screen and is tried again on closing. As built, the limit per network counts tries: an ask that was told to wait, or that chose what was already there, counts too. Neither of those two keeps the site inside the free plan, so the whole site also has an allowance: 12 changes saved up, and one back every three hours. Past that the answer is `machine_resting` and the wait is up to three hours. See "What a change costs" in part 13. |
 | No connection when a plug is seated | The plug returns and says so. Nothing is queued: a setting that arrives an hour late would undo somebody else's. |
 | No connection on "Done" after writing | As today: the note is kept on the phone and sent next time. |
 | News arrives from the server while the door is open (names drawn, a friend joins) | The page updates as usual. The door stays open. If your own capsule is now waiting, the page says so and the token is there when you close up. |
@@ -229,8 +231,9 @@ Nothing tells them how to get one.
   shown to their owner.
 
 What is stored: per note, its lines, a time, and the fingerprint of a secret that stays in the phone (as
-today). For the machine, two short words and a time, and one yes or no while the owner has pinned them. No
-address, no device details, no account.
+today). For the machine, two short words and two times (the last change, and the moment the site's allowance
+of changes is full again, kept only while that is still ahead), and one yes or no while the owner has pinned
+them. No address, no device details, no account.
 
 ## 10. What it costs
 
@@ -268,11 +271,12 @@ All five were settled on 2026-12-10, when the owner approved the design.
 
 ## 13. What is built so far: the server half
 
-Built on 2026-12-10 in `api/santa.js`, checked by `npm test`. Nothing here is used by the page yet.
+Built on 2026-12-10 in `api/santa.js`, checked by `npm test`. The site wide allowance of changes was added on
+2026-12-11, on the owner's yes. Nothing here is used by the page yet.
 
 | Built | Not built |
 |---|---|
-| The two settings, their lists, their limits and their 60 day rule | Everything a visitor sees or touches: the door, the key ring, the works, the plugs, the wording |
+| The two settings, their lists, their limits, the site wide allowance of changes and their 60 day rule | Everything a visitor sees or touches: the door, the key ring, the works, the plugs, the wording |
 | The read every page will ask, kept by the network | The page asking it, on the home page and on party pages |
 | Scratches as a fifth color | The key as a tool, and how a scratch is drawn |
 | The owner's reset and pin | The second way to find the key (question 2) |
@@ -285,7 +289,7 @@ Everything goes to `/api/santa`. A refusal is `{ "error": { "code", "message" } 
 | Request | Answer | Refusals |
 |---|---|---|
 | `GET ?look=1` | `{ "lamp", "cap" }`, plus `"pinned": true` while pinned, or `"off": true` (and the defaults) while the board is closed | 400 `bad_request` for any other spelling of an address with `look` in it (`?look=1&x=2`, `?look=%31`, `?look=1&door=1`), and for a request that carries an `Authorization` header |
-| `POST { "action": "look", "part": "lamp" or "cap", "value": "<one of the list>" }` | The look after the change, as above | 400 `bad_look` not on the list. 429 `slow_down` more than 10 tries from one network in 10 minutes. 429 `machine_busy` less than five seconds after the last change by anyone. 403 `look_pinned`. 403 `wall_off`. 409 `busy` |
+| `POST { "action": "look", "part": "lamp" or "cap", "value": "<one of the list>" }` | The look after the change, as above | 400 `bad_look` not on the list. 429 `slow_down` more than 10 tries from one network in 10 minutes. 429 `machine_resting` the site's allowance of changes is spent. 429 `machine_busy` less than five seconds after the last change by anyone. 403 `look_pinned`. 403 `wall_off`. 409 `busy` |
 | `GET ?door=1` | `{ "notes": [{ "id", "s" }] }`, the same read as `?wall=1` | |
 | `POST { "action": "door", "strokes", "id", "secret" }` | The same write as the `wall` action, with the same limits and one shared count per network | As `wall` |
 | `POST { "action": "look-reset", "key" }` | Both settings at their defaults. A pin stays. Nothing is written if they are there already | 403 `not_owner` |
@@ -297,10 +301,18 @@ The lists are `off`, `amber`, `pink`, `periwinkle`, `butter` for the lamp and `d
 What the page should know when it is built:
 
 - Choosing what is already there is answered like a change and writes nothing.
-- `machine_busy` clears in five seconds, so trying once more on closing the door is right. `slow_down` takes up
-  to 10 minutes, and it counts tries: every ask with a real choice in it, taken or not.
-- A change that is taken is not free. It costs two of the 2,000 storage writes the whole site has in a month.
-  See "What a change costs" below before deciding when the page sends.
+- `machine_busy` clears in five seconds, so trying once more on closing the door is right. That second try
+  can be answered `machine_resting`. `slow_down` takes up to 10 minutes, and it counts tries: every ask with a
+  real choice in it, taken or not.
+- `machine_resting` means the whole site's allowance of changes is spent. One comes back within three hours,
+  and the answer does not say when. Do not try again on closing the door: keep the choice on the visitor's own
+  screen and say the machine is resting. When both waits apply, this is the one that is named.
+- The order a change is judged in: closed (`wall_off`), not on the list (`bad_look`), too many tries from the
+  network (`slow_down`), pinned (`look_pinned`), already there (answered, nothing written), allowance spent
+  (`machine_resting`), too soon after the last change (`machine_busy`).
+- A change that is taken is not free. It costs two of the 2,000 storage writes the whole site has in a month,
+  and one of the 12 changes the site has saved up. See "What a change costs" below before deciding when the
+  page sends.
 - After a change, show what the change request answered. The shared read is a copy held by the network and
   may be a moment behind.
 - The page in production skips a line whose color digit it does not know, so a scratch is never painted by an
@@ -402,38 +414,61 @@ not fix it either.
    ten minutes later, the deletion is not working, a change takes up to a day and ten minutes to show, and the
    day (`LOOK_FRESH`) should be made shorter.
 
-### What a change costs, and what the limits do not protect
+### What a change costs, and the allowance that caps it
 
 Each change that is taken is a storage write. Every write here sets a 60 day expiry, and such a write counts
 as two of the 2,000 "advanced operations" the free plan gives in a month. So the whole site has about 1,000
 writes a month: every sign-up, every draw, every note, and now every change of the lamp or the cap.
 
-**About 33 changes a day, every day, would use the whole month with nothing left for parties.** That is not
-an attack. One visitor who opens the door and tries every lamp color and every cap makes 8 changes. Going over
+About 33 changes a day, every day, would use the whole month with nothing left for parties. That is not an
+attack. One visitor who opens the door and tries every lamp color and every cap makes 8 changes. Going over
 is not gentle: Blob stops for the whole site until 30 days have passed.
 
-The limits that were asked for and built (10 tries in 10 minutes for one network, one change every five
-seconds for the whole site) keep the machine from flickering. They allow far more than 33 a day, so they do
-not keep the site inside the free plan. A change that is refused still costs a read. The limit per network is
-kept in the memory of one copy of the server, like the site's other limits: it slows a script down, it is not
-a wall. The five second wait is the stored time itself, so it holds everywhere.
+The two limits in the brief (10 tries in 10 minutes for one network, one change every five seconds for the
+whole site) keep the machine from flickering. They allow far more than 33 a day, so on their own they do not
+keep the site inside the free plan. The limit per network is kept in the memory of one copy of the server,
+like the site's other limits: it slows a script down, it is not a wall.
 
-**This is the decision still open, and it is the owner's.** It should be settled before a page that sends
-changes ships. The choices as I see them:
+**Decided on 2026-12-11: the owner said yes to a site wide allowance, and it is built.** The whole site has 12
+changes saved up and gets one back every three hours.
 
-| Choice | What it means |
-|---|---|
-| Leave it as built | Watch the Blob numbers on the host's usage page. `look-pin` stops every change at once, and `WALL_OFF=1` closes notes and settings together. |
-| The page sends less | The page sends only the final choice when the door closes, not each plug as it is seated. A visit is then two writes at most. This changes part 7 (flows C and D), where seating is the moment it is sent. |
-| A site wide allowance (not built) | A small number of changes saved up, and one more given back every few hours. Two sets of numbers are below. It costs one more stored time for the machine (two short words and two times), and one more refusal for the page to word. |
-
-| Allowance | Most changes in any 30 days | Share of the month's writes |
+| Allowance | Most changes by visitors in any 30 days | Share of the month's writes |
 |---|---|---|
-| 12 saved up, one back every 3 hours | 252 | 25% |
+| 12 saved up, one back every 3 hours (built) | 252 | 25% |
 | 20 saved up, one back every 90 minutes | 500 | 50% |
 
-The same has been true of notes since the board was built (12 writes in 10 minutes for one network, no limit
-for the site), and of parties. Neither is changed here.
+The owner's yes was to an allowance. **The numbers are my pick**, the tighter of the two sets I had offered,
+because it leaves three quarters of the month's writes to parties and notes. They are two lines in
+`api/santa.js` (`LOOK_SAVED` and `LOOK_BACK`), and the second row is there if 12 turns out to be too few.
+
+How it works:
+
+- What is kept is one more time in the stored look: the moment the allowance is full again. Each change taken
+  moves that moment three hours later. A change is refused while taking it would put the moment more than 36
+  hours away (12 times three hours). Nothing is counted per visitor and nothing about who asked is stored.
+- It is the stored time itself, like the five second wait, so it holds across every copy of the server.
+- The refusal is 429 `machine_resting`. It is judged before the five second wait, so a page hears of the long
+  wait first and is not sent round again for the short one. One change comes back at most three hours later.
+- Choosing what is already there takes nothing. A refused try takes nothing either, though it still costs a
+  read.
+- The time is kept only while it is still ahead. Once it has passed, the allowance is full and the stored look
+  is two words and one time again.
+- The 252 is visitors' changes. The owner's reset and pin are outside the allowance: it never refuses them,
+  and they take nothing from it and give nothing back. Each one that changes something is one more write.
+- `npm test` asks for a change every ten minutes for 30 days, each time from another network, and counts 252
+  taken and 252 writes.
+
+What it means for the page. This is for whoever builds the page to settle, with the owner:
+
+- One visitor who tries every lamp color and every cap uses 8 of the 12. After a busy hour the next visitor
+  can be told the machine is resting, for up to three hours. Their choice stays on their own screen.
+- So it matters more now that the page sends less: only the final choice when the door closes, not each plug
+  as it is seated. A visit is then two changes at most. That changes part 7 (flows C and D), where seating is
+  the moment it is sent.
+- `look-pin` still stops every change at once, and `WALL_OFF=1` closes notes and settings together.
+
+What the allowance does not cover: notes (12 writes in 10 minutes for one network and no limit for the site,
+as it has been since the board was built), parties, and reads. None of those is changed here.
 
 ### The 60 day rule, as built
 
@@ -450,6 +485,10 @@ renews it.
 
 Servers do not share one clock. A stored time up to ten minutes ahead of the server reading it is believed,
 and the five second wait is counted from it. A stored time further ahead than that counts as never set.
+
+The allowance's time is part of the stored look and lapses with it. By then it has long passed: it is never
+more than 36 hours ahead. It is given the same ten minutes for the clocks, and a time further off than that
+is not believed: the allowance then reads as full, so a bad value in storage cannot lock the machine.
 
 ### The cutover: not done
 
