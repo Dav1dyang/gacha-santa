@@ -349,15 +349,40 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await dee.waitForFunction(() => document.querySelector('#roster .tag') && !document.querySelector('#roster .tag.me'), null, { timeout: 20000 });
   check('forgetting a party in one tab closes it in the others', await dee.evaluate((id) => !localStorage.getItem('gs:' + id), here));
 
-  // an old or mistyped personal link is only tried: it never costs this browser the key that works
+  // ---------- personal links in a browser that already remembers someone ----------
+  // A personal link becomes this browser's key at once, as it always has.
   const anaParty = new URL(ana.url()).pathname.slice(1) || new URL(ana.url()).searchParams.get('p');
-  const anaKey = () => ana.evaluate((id) => localStorage.getItem('gs:' + id), anaParty);
-  const goodKey = await anaKey();
-  const stale = await ana.context().newPage();
-  await stale.goto(ana.url().split('#')[0] + '#k=pzzzz.nope', { waitUntil: 'networkidle' });
-  await stale.waitForSelector('#roster .tag.me', { timeout: 20000 });
-  check('a bad personal link does not replace the key that works', goodKey && (await anaKey()) === goodKey && !stale.url().includes('#k='));
-  await stale.close();
+  const anaOwn = await ana.evaluate((id) => localStorage.getItem('gs:' + id), anaParty);
+  const anaWho = (await ana.textContent('#main .who')).trim();
+  const bens = JSON.parse(await ben.evaluate((id) => localStorage.getItem('gs:' + id), anaParty));
+  const bensWho = (await ben.textContent('#main .who')).trim();
+  const openLink = async (key) => {
+    const fresh = await ana.context().newPage();
+    await fresh.goto(`${ana.url().split('#')[0]}#k=${key}`, { waitUntil: 'networkidle' });
+    await fresh.waitForSelector('#roster .tag', { timeout: 20000 });
+    return fresh;
+  };
+  const slotOf = (page) => page.evaluate((id) => JSON.parse(localStorage.getItem('gs:' + id)), anaParty);
+  let linked = await openLink(`${bens.pid}.${bens.token}`);
+  await linked.waitForSelector('#main .who', { timeout: 20000 });
+  check("someone else's personal link opens their own capsule, never the remembered person's",
+    bensWho !== anaWho && (await linked.textContent('#main .who')).trim() === bensWho && (await linked.textContent('#roster .tag.me')).includes('Ben') && !(await linked.isVisible('#host')) && !linked.url().includes('#k='),
+    `${await linked.textContent('#main .who')} | ${bensWho} | ${anaWho}`);
+  const nowKept = await slotOf(linked);
+  check('and it is now the key this browser remembers', nowKept && nowKept.pid === bens.pid && nowKept.token === bens.token);
+  await linked.close();
+  // a link that does not work: the browser lets go of the key it was given, and the page shows nobody
+  await ana.evaluate(([id, v]) => localStorage.setItem('gs:' + id, v), [anaParty, anaOwn]);
+  linked = await openLink('pzzzz.nope');
+  await linked.waitForFunction((id) => !localStorage.getItem('gs:' + id), anaParty, { timeout: 20000 });
+  check('a personal link that does not work opens nobody\'s capsule or desk',
+    (await linked.locator('#roster .tag.me').count()) === 0 && (await linked.locator('#main .who').count()) === 0 && !(await linked.isVisible('#host')) && !linked.url().includes('#k='));
+  await linked.close();
+  // put Ana's key back for the checks below, the way opening her own link would
+  await ana.waitForFunction(() => !document.querySelector('#roster .tag.me'), null, { timeout: 20000 });
+  await ana.evaluate(([id, v]) => localStorage.setItem('gs:' + id, v), [anaParty, anaOwn]);
+  await ana.reload({ waitUntil: 'networkidle' });
+  await ana.waitForSelector('#host:not([hidden])', { timeout: 20000 });
   await ana.bringToFront();
 
   // ---------- deleting ----------

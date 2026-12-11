@@ -653,12 +653,9 @@ else if (q) { if (OLD_ID.test(q) || SLUG.test(q)) S.p = q; else { S.p = 'x'; S.m
 else if (!isHomePath) { S.p = 'x'; S.missing = true; } // any other address is a mistyped party link
 const k = location.hash.match(/^#k=(p[a-z0-9]+)[.]([A-Za-z0-9_-]+)$/);
 if (S.p && k) {
+  // Opening a personal link makes this browser that person, the same as on the day they joined.
   S.creds = { pid: k[1], token: k[2] };
-  // A key from a link is only a candidate. If this browser already holds a different key for the party, that one
-  // stays put until the server has accepted the new one, so an old or mistyped link cannot lock anyone out.
-  const kept = store.get('gs:' + S.p);
-  if (!kept || sameKey(kept, S.creds)) store.set('gs:' + S.p, S.creds);
-  else S.trial = true;
+  store.set('gs:' + S.p, S.creds);
   history.replaceState(null, '', location.pathname + location.search);
 } else if (S.p) {
   S.creds = store.get('gs:' + S.p);
@@ -667,14 +664,8 @@ if (S.p) keepPrivate();
 async function refresh() {
   if (!S.p || S.missing) return;
   try {
-    const used = S.creds;
     const out = await api('state');
     S.offline = false;
-    // The server turned this key down. If another tab has saved a newer key meanwhile (a fresh personal link),
-    // that one is kept and tried; only the very key that was refused is ever thrown away.
-    const kept = store.get('gs:' + S.p);
-    if (out.authFailed && kept && !sameKey(kept, used)) { S.creds = kept; S.trial = false; return refresh(); }
-    if (S.trial && out.me) { S.trial = false; store.set('gs:' + S.p, S.creds); } // the link's key works: now it is this browser's key
     apply(out);
   } catch (e) {
     // Only the server saying "no such party" drops the key. A bad connection never does.
@@ -690,7 +681,7 @@ if (!S.p) checkParties();
 addEventListener('pageshow', (e) => {
   if (!e.persisted) return;
   if (!S.p) { renderParties(); checkParties(); }
-  else if (!S.missing && !S.trial && !sameKey(store.get('gs:' + S.p), S.creds) && (S.creds || store.get('gs:' + S.p))) location.reload(); // the key changed while this page was put away
+  else if (!S.missing && !sameKey(store.get('gs:' + S.p), S.creds) && (S.creds || store.get('gs:' + S.p))) location.reload(); // the key changed while this page was put away
 });
 // "Forget in this browser" means every tab. A party page whose key was removed in another tab starts over without
 // it, so nothing private stays on screen. A different key saved elsewhere means a different person, so the page
@@ -699,7 +690,7 @@ addEventListener('storage', (e) => {
   if (!e.key || !e.key.startsWith('gs:')) return;
   if (!S.p) return renderParties();
   if (e.key !== 'gs:' + S.p) return renderOthers();
-  if (S.missing || S.trial) return;
+  if (S.missing) return;
   const now = store.get(e.key);
   if (now ? !sameKey(now, S.creds) : S.creds) location.reload();
 });
