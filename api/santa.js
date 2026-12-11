@@ -544,7 +544,8 @@ actions['wall-clean'] = async (b) => {
 // Two things about the machine are the same for every visitor and can be changed from behind its back door:
 // the color of its lamp and the cap on its coin return button (docs/proposal-key-and-pen.md). The choices are
 // the two short lists below and nothing else: nothing typed, nothing uploaded. They are kept with the notes as
-// two words and the time of the last change. Nothing about who chose them.
+// two words and the time of the last change, and one more flag while the owner has pinned them. Nothing about
+// who chose them.
 const LOOK = {
   lamp: ['off', 'amber', 'pink', 'periwinkle', 'butter'], // never red or green: on the lamp those mean "wait" and "go"
   cap: ['dome', 'star', 'heart', 'square', 'dish'],
@@ -553,14 +554,17 @@ const LOOK_GAP = 5e3; // the whole site takes one change every five seconds
 const LOOK_KEEP = KEEP_DAYS * 864e5; // both go back to the defaults this long after the last change to either
 const LOOK_FRESH = 12 * 3600; // seconds the network may hand out its copy of the read before asking storage again
 const LOOK_STALE = 600; // and for this long after that, while it fetches a new copy in the background
-// The look as it stands at a given moment. A stored look older than 60 days counts as never set.
+// The look as it stands at a given moment. A stored look older than 60 days counts as never set, pin and all.
 function lookOf(wall, now) {
   const k = wall.look;
   const live = Boolean(k) && typeof k === 'object' && Number.isFinite(k.at) && now - k.at < LOOK_KEEP;
   const word = (part) => (live && LOOK[part].includes(k[part]) ? k[part] : LOOK[part][0]);
-  return { lamp: word('lamp'), cap: word('cap'), at: live ? k.at : 0 };
+  return { lamp: word('lamp'), cap: word('cap'), at: live ? k.at : 0, pin: live && k.pin === true };
 }
-const lookAnswer = (look) => ({ lamp: look.lamp, cap: look.cap });
+function keepLook(wall, look, now) {
+  wall.look = { lamp: look.lamp, cap: look.cap, at: now, ...(look.pin ? { pin: true } : {}) };
+}
+const lookAnswer = (look) => ({ lamp: look.lamp, cap: look.cap, ...(look.pin ? { pinned: true } : {}) });
 // What every visitor's page asks for: the two words. While the board is closed (WALL_OFF=1) they are the
 // defaults, and storage is not read. "fresh" is how long the network may keep the answer.
 async function lookView() {
@@ -580,12 +584,36 @@ actions.look = async (b, ctx) => {
   return changeWall((wall) => {
     const now = Date.now();
     const look = lookOf(wall, now);
+    if (look.pin) fail(403, 'look_pinned', 'The machine is staying as it is for now.');
     if (look[part] === b.value) return { [UNCHANGED]: true, ...lookAnswer(look) };
     // The brake is the stored time itself, so it holds across every copy of the server. Two requests that reach
     // storage at the same instant are put in order by the conditional write, and the second one meets the brake.
     if (Math.abs(now - look.at) < LOOK_GAP) fail(429, 'machine_busy', 'Give the machine a minute.');
     look[part] = b.value;
-    wall.look = { lamp: look.lamp, cap: look.cap, at: now };
+    keepLook(wall, look, now);
+    return lookAnswer(look);
+  });
+};
+// The owner's tools for the look, behind the same WALL_KEY as the board's. Neither touches a note.
+// Reset puts both settings back to the defaults. A pin stays as it was.
+actions['look-reset'] = async (b) => {
+  needWallKey(b);
+  return changeWall((wall) => {
+    const now = Date.now();
+    const look = { ...lookOf(wall, now), lamp: LOOK.lamp[0], cap: LOOK.cap[0] };
+    keepLook(wall, look, now);
+    return lookAnswer(look);
+  });
+};
+// Pin (on: true) holds both settings as they are: every change is refused until the owner unpins (on: false).
+// A pin is part of the stored look, so like the look it lasts 60 days from when it was set. Pin again to renew it.
+actions['look-pin'] = async (b) => {
+  needWallKey(b);
+  if (typeof b.on !== 'boolean') fail(400, 'bad_look', 'Say on: true to pin, or on: false to unpin.');
+  return changeWall((wall) => {
+    const now = Date.now();
+    const look = { ...lookOf(wall, now), pin: b.on };
+    keepLook(wall, look, now);
     return lookAnswer(look);
   });
 };

@@ -236,6 +236,46 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   check('60 days after the last change both are back to the defaults', same(lapsed.data, { lamp: 'off', cap: 'dome' }) && lapsed.headers['cache-control'] === LOOK_CACHE);
   check('a choice made after that does not bring the old one back', same((await set('198.51.107.3', 'cap', 'heart')).data, { lamp: 'off', cap: 'heart' }));
 
+  // The owner's tools: reset both settings, or pin them. Same key as the board's, and neither touches a note.
+  const owner = (body) => call('POST', { body: { key: 'local-wall', ...body } });
+  const note = await call('POST', { ip: '198.51.108.1', body: { action: 'door', strokes: [line(4, [10, 10, 60, 40]), line(1, [20, 20, 40, 40])] } });
+  const notes = async () => (await call('GET', { query: { door: '1' } })).data.notes;
+  const oneNote = await notes();
+  later(6 * SEC);
+  await set('198.51.108.2', 'lamp', 'butter');
+  check('resetting or pinning the look needs the key', (await call('POST', { body: { action: 'look-reset', key: 'nope' } })).status === 403
+    && (await call('POST', { body: { action: 'look-pin', on: true } })).status === 403 && same(await lookNow(), { lamp: 'butter', cap: 'heart' }));
+  const pinned = await owner({ action: 'look-pin', on: true });
+  check('the owner can pin the look as it is', pinned.status === 200 && same(pinned.data, { lamp: 'butter', cap: 'heart', pinned: true }) && same(await lookNow(), { lamp: 'butter', cap: 'heart', pinned: true }));
+  later(6 * SEC);
+  const held = await set('198.51.108.3', 'lamp', 'pink');
+  check('a pinned look refuses every change', held.status === 403 && held.data.error.code === 'look_pinned' && (await set('198.51.108.3', 'cap', 'dome')).status === 403
+    && (await set('198.51.108.3', 'lamp', 'butter')).status === 403 && (await lookNow()).lamp === 'butter');
+  check('a pin is one more stored flag and nothing else', Object.keys((await stored()).look).sort().join() === 'at,cap,lamp,pin');
+  check('pinning takes a plain yes or no', (await owner({ action: 'look-pin', on: 'yes' })).status === 400 && (await owner({ action: 'look-pin' })).status === 400);
+  const reset = await owner({ action: 'look-reset' });
+  check('the owner can reset a pinned look, and it stays pinned', reset.status === 200 && same(reset.data, { lamp: 'off', cap: 'dome', pinned: true }) && same(await lookNow(), { lamp: 'off', cap: 'dome', pinned: true }));
+  check('resetting and pinning leave the notes alone', same(await notes(), oneNote) && oneNote.length === 1 && oneNote[0].id === note.data.id);
+  const wiped = await owner({ action: 'wall-clean' });
+  check('wiping the board with no id still wipes every note, and leaves the look and its pin', wiped.status === 200 && same(wiped.data, { left: 0 }) && (await notes()).length === 0
+    && same(await lookNow(), { lamp: 'off', cap: 'dome', pinned: true }));
+  const unpinned = await owner({ action: 'look-pin', on: false });
+  later(6 * SEC);
+  check('unpinned, it can be changed again', unpinned.status === 200 && same(unpinned.data, { lamp: 'off', cap: 'dome' }) && same((await set('198.51.108.3', 'lamp', 'pink')).data, { lamp: 'pink', cap: 'dome' }));
+  check('unpinning stores no flag', Object.keys((await stored()).look).sort().join() === 'at,cap,lamp');
+  process.env.WALL_OFF = '1';
+  check('the owner can reset while the board is closed', (await owner({ action: 'look-reset' })).status === 200);
+  delete process.env.WALL_OFF;
+  check('and that reset holds when it opens', same(await lookNow(), { lamp: 'off', cap: 'dome' }));
+  // A pin is part of the look, so it goes when the look does.
+  later(6 * SEC);
+  await set('198.51.108.4', 'cap', 'dish');
+  await owner({ action: 'look-pin', on: true });
+  later(60 * DAY - MIN);
+  check('a pin holds for 60 days', (await set('198.51.108.5', 'lamp', 'amber')).status === 403 && same(await lookNow(), { lamp: 'off', cap: 'dish', pinned: true }));
+  later(MIN);
+  check('then the look is back to the defaults and open again', same(await lookNow(), { lamp: 'off', cap: 'dome' }) && same((await set('198.51.108.5', 'lamp', 'amber')).data, { lamp: 'amber', cap: 'dome' }));
+
   // The old board is untouched by all of this.
   const board = await call('GET', { query: { wall: '1' } });
   check('the board read knows nothing of the look', same(board.data, { notes: [] }));
