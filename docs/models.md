@@ -50,12 +50,13 @@ result before wiring it up, `look.py` renders the pictures used for the look che
 ```
 
 The scripts run only in a Blender started this way: in the background, with no file open, and once. Inside
-an open Blender, on a saved file, or in a Blender that already holds anything named `GS_...`, they stop
-with a message before they make anything. They find their own data by name and by a `gs_made` mark, and
-neither can prove who made a datablock (a copy you make of one of their objects carries the mark along), so
-they do not run where your work is, and they never remove or remake a build: every rebuild is a new
-Blender. To look at the models in your own Blender, import the raw GLB there (File, Import, glTF 2.0): it
-holds the named parts with their UVs and plain materials.
+an open Blender, on a saved file, or in a Blender that already holds data of a kind they make (a scene,
+collection, object, mesh, curve, material, image, camera, light or world) named `GS_...`, they stop with a
+message before they make anything. They find their own data by name and by a `gs_made` mark, and neither
+can prove who made a datablock (a copy you make of one of their objects carries the mark along), so they
+do not run where your work is, and they never remove or remake a build: every rebuild is a new Blender.
+To look at the models in your own Blender, import the raw GLB there (File, Import, glTF 2.0): it holds the
+named parts with their UVs and plain materials.
 
 The page loads the file next to the 3D code, after the page has painted (`loadToy` in `site/play.js`).
 `loadModels` in `site/toy3d.js` reads it once and keeps each shape by name; `shape('body')` hands one out.
