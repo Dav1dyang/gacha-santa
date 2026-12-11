@@ -674,7 +674,8 @@ if (S.p) keepPrivate();
 async function refresh() {
   if (!S.p || S.missing) return;
   try {
-    const out = await api('state');
+    // Saying which revision is on screen lets the server answer from what it remembers when nothing is newer.
+    const out = await api('state', { have: S.data ? S.data.rev : undefined });
     S.offline = false;
     apply(out);
   } catch (e) {
