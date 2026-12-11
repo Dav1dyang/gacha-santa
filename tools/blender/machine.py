@@ -48,9 +48,10 @@ BODY, MINT, CREAM, SNOW, PLUM = '#EF6567', '#80DAAC', '#FFF1DE', '#FFF8EE', '#3B
 WHITE, WHITE_LO, CORAL, STEEL = '#EFE8DC', '#DDD3C4', '#EF7068', '#C9CCD2'
 VENT, PART_LINE, INSIDE = '#C9BCAA', '#CDBFAE', '#4A3A45'
 
-# the paper card that stands inside the front of the window, where a real machine shows what is in it
-CARD_W, CARD_H, CARD_X, CARD_GAP = 0.66, 0.8, -0.34, 0.035
-CARD_Y = SEAM + 0.04
+# the paper card that hangs inside the front of the window, where a real machine shows what is in it.
+# It hangs from under the lid, clear of where the capsules rest, so a party of two or three is never hidden.
+CARD_W, CARD_H, CARD_X, CARD_GAP = 0.62, 0.74, -0.34, 0.035
+CARD_Y = SEAM + TOP_H - 0.03 - CARD_H  # its bottom edge
 ARCH_W, ARCH_DROP = 0.22, 0.25  # the exit: half its width (and the radius of its round top), and how far its straight part hangs below the middle
 RING_IN, RING_OUT = 0.3, 0.45   # the coral ring the dial sits in
 LINE_Y = 1.625                  # the part line round the body
@@ -223,12 +224,13 @@ def trim_coral():
 
 
 def clear_trim():
-    """The clear holders for paper: the lip the display card stands behind, inside the front of the
-    window, and the little cover over the price slip on the coin unit."""
+    """The clear holders for paper: the rail the display card hangs from, across its top edge just inside
+    the glass, and the little cover over the price slip on the coin unit."""
     out = []
+    top = CARD_Y + CARD_H - 0.014
     p = Piece()
-    p.tube([(CARD_X - CARD_W / 2 - 0.03, CARD_Y + 0.012, z_card(CARD_Y) + 0.022), (CARD_X + CARD_W / 2 + 0.03, CARD_Y + 0.012, z_card(CARD_Y) + 0.022)], 0.016, 8, (0, 1, 0))
-    out.append(p.done('card_lip', sharp=70))
+    p.tube([(CARD_X - CARD_W / 2 - 0.03, top, z_card(top) + 0.02), (CARD_X + CARD_W / 2 + 0.03, top, z_card(top) + 0.02)], 0.014, 8, (0, 1, 0))
+    out.append(p.done('card_rail', sharp=70))
     soft = 0.006
     p = Piece()
     p.plate(gs.rounded(0.39 - 2 * soft, 0.21 - 2 * soft, 0.05, 5), 0.016, soft, back=False)
@@ -237,13 +239,14 @@ def clear_trim():
 
 
 def card_paper():
-    """The display card: a sheet of paper that follows the curve of the glass, with one top corner curling
-    toward you. Built about the middle of its bottom edge, where it stands on the lip, so the page can
-    slide it straight up and out and drop another in. Its UVs are the whole picture; the page paints it."""
+    """The display card: a sheet of paper that follows the curve of the glass and hangs from its top edge,
+    its free bottom corner lifting away from the glass. Built about the middle of its bottom edge, so the
+    page can slide it up along the glass and out, and drop another in. Its UVs are the whole picture; the
+    page paints it."""
     def point(u, v):
         y = v * CARD_H
-        curl = max(0.0, u - 0.7) * max(0.0, v - 0.72) / (0.3 * 0.28)
-        return ((u - 0.5) * CARD_W - 0.02 * curl * curl, y - 0.035 * curl * curl, z_card(CARD_Y + y) - z_card(CARD_Y) + 0.075 * curl * curl)
+        curl = max(0.0, u - 0.66) * max(0.0, 0.3 - v) / (0.34 * 0.3)
+        return ((u - 0.5) * CARD_W - 0.02 * curl * curl, y + 0.04 * curl * curl, z_card(CARD_Y + y) - z_card(CARD_Y) - 0.085 * curl * curl)
     return gs.sheet('card_paper', 6, 10, point)
 
 

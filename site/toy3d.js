@@ -407,9 +407,10 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
     fitText(g, text, w * 0.86, band * 0.56, 700); g.fillText(text, w / 2, y + band / 2 + 2);
   };
-  // The display card: a printed paper standing inside the front of the window, the way a real machine
-  // shows what is in it. A machine's card is swapped when the series changes, so there is more than one.
-  const CARD = { w: 0.66, h: 0.8, x: -0.34, y: SEAM + 0.04, gap: 0.035, tilt: -0.03 };
+  // The display card: a printed paper hanging inside the front of the window, the way a real machine
+  // shows what is in it. It hangs from under the lid, clear of where the capsules rest, so a party of two
+  // or three is never hidden. A machine's card is swapped when the series changes, so there is more than one.
+  const CARD = { w: 0.62, h: 0.74, x: -0.34, y: SEAM + TOP_H - 0.03 - 0.74, gap: 0.035, tilt: -0.03 }; // y is its bottom edge
   const cardZ = (y) => WIN_Z + Math.sqrt((WIN_R - CARD.gap) ** 2 - (y - WIN_Y) ** 2); // the curve of the glass, a little way inside it
   const CARDS = [
     (g, w, h) => { // the line-up: every color you might get
@@ -449,11 +450,17 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   // at the top. That is a turn about the curve's own axis, which is where its rail sits.
   const cardRail = add(new THREE.Group(), 0, WIN_Y, WIN_Z);
   add(card, CARD.x, CARD.y - WIN_Y, cardZ(CARD.y) - WIN_Z, cardRail).rotation.z = CARD.tilt; // a touch crooked, as if a hand set it there
-  // The clear holders: the lip the card stands behind, and the little cover over the price slip.
+  // What has slid past the top of the window is inside the lid, so it is not drawn. The cut follows the machine as it turns.
+  const LID_LINE = new THREE.Plane(new THREE.Vector3(0, -1, 0), SEAM + TOP_H - 0.004);
+  const lidLine = LID_LINE.clone();
+  renderer.localClippingEnabled = true;
+  card.material.clippingPlanes = [lidLine];
+  card.onBeforeRender = () => { lidLine.copy(LID_LINE).applyMatrix4(rig.matrixWorld); };
+  // The clear holders: the rail the card hangs from, and the little cover over the price slip.
   const clearTrim = add(new THREE.Mesh(shape('clear_trim'), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, roughness: 0.08, clearcoat: 1, envMapIntensity: 2, depthWrite: false })), 0, 0, 0);
   clearTrim.renderOrder = 9; // over the price slip it covers
   // A draft hook for the look sheet, not a control: which card is in the holder, and how far up the glass
-  // it has slid (in radians of the curve; about 1.4 takes it all the way out).
+  // it has slid (in radians of the curve; about 0.8 takes it all the way out).
   const showCard = (n = 0, slide = 0) => { cardNo = ((n % CARDS.length) + CARDS.length) % CARDS.length; card.repaint(); cardRail.rotation.x = -slide; kick(); };
 
   // a floppy Santa hat perched on the lid
@@ -523,7 +530,12 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   const BOARD = { w: 1.24, h: 1.6, y: BASE + LOW_H / 2 + 0.02, scale: 300 };
   const BACK = -D / 2;
   let paintBoard = () => {};
-  const board = art(BOARD.w, BOARD.h, (g, w, h) => paintBoard(g, w, h), BOARD.scale);
+  // Cream on a warm white body is easy to miss, so the board carries a hairline round its edge, like the margin of a pad.
+  const board = art(BOARD.w, BOARD.h, (g, w, h) => {
+    g.globalAlpha = 1; g.lineWidth = 3; g.strokeStyle = 'rgba(120,96,80,.3)';
+    g.beginPath(); g.roundRect(5, 5, w - 10, h - 10, 20); g.stroke();
+    paintBoard(g, w, h);
+  }, BOARD.scale);
   board.rotation.y = Math.PI;
   add(board, 0, BOARD.y, BACK - 0.04);
   add(part('screws', steel, false), 0, 0, 0);
@@ -805,8 +817,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   const fidgets = [
     { name: 'return', parts: [returnBtn], act() { tween(220, (k) => { returnBtn.position.z = FRONT + 0.035 - Math.sin(k * Math.PI) * 0.03; }); } },
     { name: 'door', parts: [flap, pull], act() { tween(700, (k) => { flapHinge.rotation.x = -Math.sin(k * Math.PI) * 0.75 * (1 - k * 0.4); }); } },
-    { name: 'hat', parts: [cone, fur], act() { tween(900, (k) => { hat.rotation.z = HAT_TILT + Math.sin(k * Math.PI * 5) * 0.25 * (1 - k); }); } },
+    // The lock sits on the lid's edge, in front of the hat's brim, and the test below takes the first part a finger's line passes through: so it is asked first.
     { name: 'lock', parts: [lock], act() { tween(360, (k) => { lock.rotation.y = Math.sin(k * Math.PI) * 0.9; }); } },
+    { name: 'hat', parts: [cone, fur], act() { tween(900, (k) => { hat.rotation.z = HAT_TILT + Math.sin(k * Math.PI * 5) * 0.25 * (1 - k); }); } },
     { name: 'lamp', parts: [lamp], act() { if (mode === 'free') blink(); } },
     { name: 'sticker', parts: [sticker], act() { tween(520, (k) => { sticker.rotation.z = -0.14 + Math.sin(k * Math.PI * 4) * 0.22 * (1 - k); }); } },
   ];
