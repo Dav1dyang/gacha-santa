@@ -7,6 +7,19 @@ a model has to look like to fit in it, and how to add another one.
 Only the solid shapes come from Blender. Colors, the printed faces, labels, stickers, shadows and every
 movement are still made in `site/toy3d.js`, so wording and palette can change without opening Blender.
 
+## What it looks like
+
+The machine drawn by the page, as it was built from code and as it is from the model file (same page,
+camera and light), on a desktop and on a phone:
+
+![The code-made machine beside the Blender one, on the site](img/models-on-the-site.jpg)
+
+The same meshes rendered in Blender, with their wireframe, UV layouts and numbers:
+
+![The machine in Blender: render, wireframe, UV layouts, numbers](img/models-in-blender.jpg)
+
+Both sheets were made on 2026-12-10 for the look check that went with the change.
+
 ## From Blender to the page
 
 ```
