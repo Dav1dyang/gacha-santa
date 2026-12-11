@@ -369,7 +369,8 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const CONTEXT = Symbol.for('@vercel/request-context');
   const dropped = [];
   let broken = false;
-  globalThis[CONTEXT] = { get: () => ({ purge: { dangerouslyDeleteByTag: async (tag) => { dropped.push(tag); if (broken) throw new Error('purge is down'); } } }) };
+  const downWith = (extra) => Object.assign(new Error('purge is down, token tok_do_not_log'), { token: 'tok_do_not_log', ...extra });
+  globalThis[CONTEXT] = { get: () => ({ purge: { dangerouslyDeleteByTag: async (tag) => { dropped.push(tag); if (broken) throw downWith(broken); } } }) };
   const tagged = await look();
   check('the read is filed under one name at the network', tagged.headers['vercel-cache-tag'] === 'gs-look' && !('vercel-cache-tag' in odd.headers)
     && !('vercel-cache-tag' in (await call('GET', { query: { wall: '1' } })).headers));
@@ -408,16 +409,20 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   check('pinning again does start them again', same(await lookNow(), { lamp: 'off', cap: 'dome', pinned: true }));
   await owner({ action: 'look-pin', on: false });
   const drops = dropped.length;
-  later(6 * SEC);
-  broken = true;
   const logged = [];
   const realError = console.error;
   console.error = (...args) => logged.push(args);
+  later(6 * SEC);
+  broken = { status: 503 };
   const anyway = await set('198.51.109.3', 'lamp', 'periwinkle');
+  later(6 * SEC);
+  broken = { status: 'tok_do_not_log' };
+  const anyhow = await set('198.51.109.3', 'cap', 'heart');
   console.error = realError;
   broken = false;
-  check('a change stands even when the network cannot be told', anyway.status === 200 && same(anyway.data, { lamp: 'periwinkle', cap: 'dome' }) && same(await lookNow(), { lamp: 'periwinkle', cap: 'dome' })
-    && dropped.length === drops + 1 && logged.length === 1);
+  check('a change stands even when the network cannot be told', anyway.status === 200 && same(anyway.data, { lamp: 'periwinkle', cap: 'dome' }) && anyhow.status === 200
+    && same(await lookNow(), { lamp: 'periwinkle', cap: 'heart' }) && dropped.length === drops + 2);
+  check('and the log gets one fixed line and a status number, nothing else the failure carried', same(logged, [['look purge failed', 503], ['look purge failed', 0]]));
   delete globalThis[CONTEXT];
 
   // The old board is untouched by all of this.

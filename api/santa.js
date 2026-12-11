@@ -568,7 +568,8 @@ async function lookChanged() {
   try {
     await dangerouslyDeleteByTag(LOOK_TAG);
   } catch (e) {
-    console.error('look purge failed', e);
+    // One fixed line and a status number. Whatever else the failure carries stays out of the logs.
+    console.error('look purge failed', e && Number.isInteger(e.status) && e.status >= 100 && e.status <= 599 ? e.status : 0);
   }
 }
 // The look as it stands at a given moment. A stored look older than 60 days counts as never set, pin and all.
