@@ -158,7 +158,7 @@ def build_pen(name, lv):
 def _image(name, size, paint):
     import numpy as np
     full = gs.PREFIX + name
-    img = bpy.data.images.get(full) or bpy.data.images.new(full, size, size, alpha=False)
+    img = gs.mine(bpy.data.images, full) or gs.own(bpy.data.images.new(full, size, size, alpha=False))
     ys, xs = np.mgrid[0:size, 0:size]
     u, v = (xs + 0.5) / size, (ys + 0.5) / size  # Blender images start at the bottom-left, like UVs
     rgb = np.clip(paint(np, u, v), 0, 1)  # painted in linear light, stored the way a picture file is

@@ -1,5 +1,5 @@
 # Shared helpers for the Gacha Santa models. Everything this makes in Blender is named GS_..., lives in its
-# own scene (GS_Models), and can be removed again with wipe(). Nothing else in the open file is touched.
+# own scene (GS_Models), and can be removed again with wipe(), which takes only what these scripts made.
 #
 # Axes: Blender is Z up and the site (three.js, glTF) is Y up. The exporter turns Blender (x, y, z) into
 # (x, z, -y), so the front of every model faces Blender -Y and "up" is Blender +Z.
@@ -7,10 +7,11 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 PREFIX = 'GS_'
 SCENE = PREFIX + 'Models'
+MARK = 'gs_made'  # a custom property on every datablock these scripts create
 
 
 def srgb(hex_color):
@@ -23,30 +24,43 @@ def srgb(hex_color):
     return tuple(out)
 
 
+def own(block):
+    """Mark a datablock as made by these scripts. wipe() removes marked data and nothing else, so anything
+    the file's owner made stays, whatever it is called and whichever scene it is in."""
+    block[MARK] = 1
+    return block
+
+
+def mine(store, name):
+    """The datablock of that name, if these scripts made it."""
+    block = store.get(name)
+    return block if block is not None and block.get(MARK) else None
+
+
 def scene():
-    s = bpy.data.scenes.get(SCENE)
+    s = mine(bpy.data.scenes, SCENE)
     if not s:
-        s = bpy.data.scenes.new(SCENE)
+        s = own(bpy.data.scenes.new(SCENE))
         s.unit_settings.system = 'NONE'  # the models are in the site's own units, not meters
     return s
 
 
 def collection(name, parent=None):
     full = PREFIX + name
-    c = bpy.data.collections.get(full)
+    c = mine(bpy.data.collections, full)
     if not c:
-        c = bpy.data.collections.new(full)
+        c = own(bpy.data.collections.new(full))
         (parent or scene().collection).children.link(c)
     return c
 
 
-def wipe(prefix=PREFIX):
-    """Remove every datablock this project made, and nothing else."""
+def wipe():
+    """Remove every datablock these scripts made (the ones own() marked), and nothing else."""
     kinds = ('objects', 'meshes', 'curves', 'materials', 'images', 'cameras', 'lights', 'worlds', 'collections', 'scenes')
     removed = {}
     for kind in kinds:
         store = getattr(bpy.data, kind)
-        for block in [b for b in store if b.name.startswith(prefix)]:
+        for block in [b for b in store if b.get(MARK)]:
             store.remove(block)
             removed[kind] = removed.get(kind, 0) + 1
     return removed
@@ -54,7 +68,7 @@ def wipe(prefix=PREFIX):
 
 def empty(name, coll, location=(0, 0, 0), parent=None):
     """A named point with no shape: where a part sits, and the point it turns about."""
-    ob = bpy.data.objects.new(PREFIX + name, None)
+    ob = own(bpy.data.objects.new(PREFIX + name, None))
     ob.empty_display_size = 0.15
     ob.location = location
     ob.parent = parent
@@ -68,7 +82,7 @@ def put(name, mesh, coll, material=None, parent=None):
     A mesh object never carries a position or a turn of its own: it hangs from an empty that does. The
     packing step rewrites mesh transforms when it shrinks the numbers, so only the empties can be trusted
     to say where a part sits and what it turns about."""
-    ob = bpy.data.objects.new(PREFIX + name, mesh)
+    ob = own(bpy.data.objects.new(PREFIX + name, mesh))
     ob.parent = parent
     coll.objects.link(ob)
     if material:
@@ -161,7 +175,7 @@ def lathe(name, profile, seg, uv, radius=None, close_seam=False, sharp=(), color
                 for e in v.link_edges:
                     if e.other_vert(v) in ring_set:
                         e.smooth = False
-    mesh = bpy.data.meshes.new(PREFIX + name)
+    mesh = own(bpy.data.meshes.new(PREFIX + name))
     bm.to_mesh(mesh)
     bm.free()
     if color:
@@ -175,7 +189,7 @@ def join(name, meshes):
     bm = bmesh.new()
     for m in meshes:
         bm.from_mesh(m)
-    mesh = bpy.data.meshes.new(PREFIX + name)
+    mesh = own(bpy.data.meshes.new(PREFIX + name))
     bm.to_mesh(mesh)
     bm.free()
     for m in meshes:
@@ -192,12 +206,288 @@ def arc(cx, cz, r, a0, a1, steps):
     return out
 
 
+# ---------- building in the site's axes ----------
+# The machine is built the way site/toy3d.js describes it: x to the right, y up, z toward the viewer. Every
+# point below is given in those axes and turned into Blender's as it is stored, so the numbers here can be
+# read side by side with the ones in toy3d.js.
+UV_UNIT = 2.56  # one UV square covers this many scene units on every part, so the clay grain is one size everywhere
+
+
+def site(p):
+    """A point in the site's axes as a Blender vector."""
+    return Vector((p[0], -p[2], p[1]))
+
+
+def circle(r, n, at=(0, 0, 0), axis='z', ry=None, start=0.0):
+    """n points round a circle (an ellipse when ry is given), counter-clockwise seen from the end of the axis."""
+    ry = r if ry is None else ry
+    out = []
+    for j in range(n):
+        a = start + math.tau * j / n
+        u, v = r * math.cos(a), ry * math.sin(a)
+        p = {'z': (u, v, 0), 'y': (v, 0, u), 'x': (0, u, v)}[axis]
+        out.append((at[0] + p[0], at[1] + p[1], at[2] + p[2]))
+    return out
+
+
+def revolve(profile, n, axis='z', at=(0, 0, 0)):
+    """Rings for a turned shape. profile is a list of (r, h): distance from the axis and height along it.
+    r == 0 makes a pole (a single point)."""
+    rings = []
+    for (r, h) in profile:
+        lift = {'z': (0, 0, h), 'y': (0, h, 0), 'x': (h, 0, 0)}[axis]
+        centre = (at[0] + lift[0], at[1] + lift[1], at[2] + lift[2])
+        rings.append([centre] if r == 0 else circle(r, n, centre, axis))
+    return rings
+
+
+def arc2(cx, cy, r, a0, a1, steps):
+    """Points on a circle in a flat (r, h) profile, angles in degrees."""
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / steps)), cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / steps))) for i in range(steps + 1)]
+
+
+def rounded(w, h, r, steps=6, soft=True):
+    """The outline of a rounded rectangle, counter-clockwise from the bottom left. soft corners are the
+    quadratic curves the page has always drawn (a little squarer than a true arc); otherwise true arcs."""
+    x, y = -w / 2, -h / 2
+    corners = [((x + w - r, y), (x + w, y), (x + w, y + r)), ((x + w, y + h - r), (x + w, y + h), (x + w - r, y + h)),
+               ((x + r, y + h), (x, y + h), (x, y + h - r)), ((x, y + r), (x, y), (x + r, y))]
+    out = []
+    for a, c, b in corners:
+        for i in range(steps + 1):
+            t = i / steps
+            if soft:
+                p = ((1 - t) ** 2 * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0], (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1])
+            else:
+                o = (a[0] + b[0] - c[0], a[1] + b[1] - c[1])  # the arc's center
+                a0 = math.atan2(a[1] - o[1], a[0] - o[0])
+                p = (o[0] + r * math.cos(a0 + t * math.pi / 2), o[1] + r * math.sin(a0 + t * math.pi / 2))
+            if not out or math.dist(p, out[-1]) > 1e-9:  # a corner as wide as the plate ends where the next one starts
+                out.append(p)
+    if math.dist(out[0], out[-1]) < 1e-9:
+        out.pop()
+    return out
+
+
+def grow(outline, d):
+    """A closed flat outline pushed outward by d (inward when negative), point for point."""
+    n = len(outline)
+    out = []
+    for i, p in enumerate(outline):
+        a, b = outline[i - 1], outline[(i + 1) % n]
+        e1 = (p[0] - a[0], p[1] - a[1])
+        e2 = (b[0] - p[0], b[1] - p[1])
+        nx, ny = 0.0, 0.0
+        for e in (e1, e2):
+            length = math.hypot(*e)
+            if length > 1e-9:
+                nx += e[1] / length
+                ny -= e[0] / length
+        length = math.hypot(nx, ny) or 1
+        out.append((p[0] + nx / length * d, p[1] + ny / length * d))
+    return out
+
+
+class Piece:
+    """One lump of geometry, built in the site's axes. It gets its UVs and its smooth and hard edges when
+    it is done(), and only then is it moved to where it belongs."""
+
+    def __init__(self, uv_scale=1.0):
+        self.bm = bmesh.new()
+        self.uvl = self.bm.loops.layers.uv.verify()
+        self.flat = self.bm.faces.layers.int.new('gs_flat')  # 1: this face takes its UVs from a flat projection
+        self.col = None
+        self.uv_scale = uv_scale
+
+    def _paint(self, face, color):
+        if color is None:
+            return
+        if self.col is None:
+            self.col = self.bm.loops.layers.float_color.new('Color')
+        for loop in face.loops:
+            loop[self.col] = (*srgb(color), 1)
+
+    def loft(self, rings, closed=True, flat=False, color=None, colors=None):
+        """Join a stack of rings with quads. Every ring has the same number of points, or is one point (a
+        pole, joined with triangles). Rings that run counter-clockwise about the way the stack advances
+        face outward. flat: UVs by projection instead of unrolling. colors: one color per strip of faces."""
+        n = max(len(r) for r in rings)
+        vs = [[self.bm.verts.new(site(p)) for p in ring] for ring in rings]
+        cols = n if closed else n - 1
+        # unrolled UVs: u runs round the longest ring, v from ring to ring, both in scene units
+        longest = max((r for r in rings if len(r) > 1), key=lambda r: sum(math.dist(r[j], r[(j + 1) % n]) for j in range(cols)))
+        round_ = [0.0]
+        for j in range(cols):
+            round_.append(round_[-1] + math.dist(longest[j], longest[(j + 1) % n]))
+        along = [0.0]
+        for a, b in zip(rings, rings[1:]):
+            gaps = [math.dist(a[j % len(a)], b[j % len(b)]) for j in range(n)]
+            along.append(along[-1] + sum(gaps) / len(gaps))
+        k = self.uv_scale / UV_UNIT
+        parts = max(1, math.ceil(round_[-1] * k - 1e-6))  # more than one square round: start again every so often
+        cuts = [round(cols * s / parts) for s in range(parts + 1)]
+        squeeze_u = min(1.0, 1 / max(1e-9, max((round_[cuts[s + 1]] - round_[cuts[s]]) * k for s in range(parts))))
+        squeeze_v = min(1.0, 1 / max(1e-9, along[-1] * k))
+        for i in range(len(rings) - 1):
+            a, b = vs[i], vs[i + 1]
+            for j in range(cols):
+                j2 = (j + 1) % n
+                if len(a) == 1 and len(b) == 1:
+                    continue
+                if len(a) == 1:
+                    f, where = self.bm.faces.new((a[0], b[j2], b[j])), [(i, j + 0.5), (i + 1, j + 1), (i + 1, j)]
+                elif len(b) == 1:
+                    f, where = self.bm.faces.new((a[j], a[j2], b[0])), [(i, j), (i, j + 1), (i + 1, j + 0.5)]
+                else:
+                    f, where = self.bm.faces.new((a[j], a[j2], b[j2], b[j])), [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)]
+                f[self.flat] = 1 if flat else 0
+                part = max(s for s in range(parts) if cuts[s] <= j)
+                for loop, (ring, col) in zip(f.loops, where):
+                    lo, hi = math.floor(col), math.ceil(col)
+                    u = (round_[lo] + round_[hi]) / 2 - round_[cuts[part]]
+                    loop[self.uvl].uv = (u * k * squeeze_u, along[ring] * k * squeeze_v)
+                self._paint(f, colors[i] if colors else color)
+        return vs
+
+    def box(self, w, h, d, r, seg):
+        """A box with every edge rounded: w wide (x), h tall (y), d deep (z), centered."""
+        made = bmesh.ops.create_cube(self.bm, size=1.0)['verts']
+        for v in made:
+            v.co = Vector((v.co.x * w, v.co.y * d, v.co.z * h))
+        edges = list({e for v in made for e in v.link_edges})
+        bmesh.ops.bevel(self.bm, geom=edges, offset=r, offset_type='OFFSET', segments=seg, profile=0.5, affect='EDGES', clamp_overlap=True)
+        for f in self.bm.faces:
+            f[self.flat] = 1
+
+    def plate(self, outline, depth, soft, seg=3, back=True, front_hole=None, color=None):
+        """A flat plate with softly rounded edges: the outline is its flat front face, which then swells by
+        `soft` as it turns the corner (the page's slab()). It lies in x and y, centered on z. back=False
+        leaves off the face nobody sees. front_hole: rings that run from the front face down into a pocket,
+        in place of a closed front."""
+        rings = []
+        for i in range(seg + 1):  # the front corner
+            a = math.pi / 2 * i / seg
+            rings.append([(x, y, depth / 2 - soft + soft * math.cos(a)) for x, y in grow(outline, soft * math.sin(a))])
+        if not back:  # the side runs straight down into whatever the plate sits on
+            rings.append([(x, y, -depth / 2) for x, y in grow(outline, soft)])
+        for i in range(seg + 1 if back else 0):  # the back corner
+            a = math.pi / 2 * (1 - i / seg)
+            if i == 0 and depth - 2 * soft < 1e-6:
+                continue
+            rings.append([(x, y, -depth / 2 + soft - soft * math.cos(a)) for x, y in grow(outline, soft * math.sin(a))])
+        cx = sum(p[0] for p in outline) / len(outline)
+        cy = sum(p[1] for p in outline) / len(outline)
+        stack = (list(reversed(front_hole)) if front_hole else []) + rings + ([[(cx, cy, -depth / 2)]] if back else [])
+        made = self.loft(stack, flat=True, color=color)
+        if not front_hole:
+            self._ladder(made[0], outline, color)
+
+    def _ladder(self, verts, outline, color=None):
+        """Close a flat outline that is the same on both sides of its long middle line: a row of quads
+        running across the narrow way, like the rungs of a ladder, instead of a fan of slivers."""
+        wide = max(p[0] for p in outline) - min(p[0] for p in outline) >= max(p[1] for p in outline) - min(p[1] for p in outline)
+        along = (lambda i: outline[i][0]) if wide else (lambda i: outline[i][1])
+        across = (lambda i: outline[i][1]) if wide else (lambda i: outline[i][0])
+        one = sorted((i for i in range(len(outline)) if across(i) > 1e-9), key=along)
+        two = sorted((i for i in range(len(outline)) if across(i) < -1e-9), key=along)
+        assert len(one) == len(two), 'the outline is not the same on both sides'
+        faces = [(verts[one[a]], verts[one[a + 1]], verts[two[a + 1]], verts[two[a]]) for a in range(len(one) - 1)]
+        for i in range(len(outline)):  # a point on the middle line closes that end with a triangle
+            if abs(across(i)) <= 1e-9:
+                end = 0 if along(i) < 0 else -1
+                faces.append((verts[i], verts[one[end]], verts[two[end]]))
+        for corners in faces:
+            f = self.bm.faces.new(corners)
+            f[self.flat] = 1
+            self._paint(f, color)
+
+    def tube(self, path, r, sides, up=(1, 0, 0), caps=True, color=None):
+        """A round rod along a path of points. up is any direction the path never runs along."""
+        rings = []
+        for i, p in enumerate(path):
+            a, b = path[max(0, i - 1)], path[min(len(path) - 1, i + 1)]
+            t = Vector(b) - Vector(a)
+            t.normalize()
+            side = t.cross(Vector(up))
+            side.normalize()
+            out = side.cross(t)
+            rings.append([tuple(Vector(p) + r * (math.cos(math.tau * j / sides) * out + math.sin(math.tau * j / sides) * side)) for j in range(sides)])
+        if caps:
+            rings = [[tuple(path[0])]] + rings + [[tuple(path[-1])]]
+        self.loft(rings, color=color)
+
+    def done(self, name, solid=True, facing=None, sharp=40.0, move=None, color=None, about_y=0.0):
+        """Finish the piece and hand back a Blender mesh.
+        solid   a closed (or nearly closed) lump: make every face point outward.
+        facing  for an open sheet: the direction (site axes) its front should face.
+        sharp   edges that turn more than this many degrees shade as a crease.
+        about_y turn it this many radians about the upright axis first (a plate that should face backward).
+        move    where to put it (site axes), after the UVs are laid out."""
+        bm = self.bm
+        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-7)
+        bmesh.ops.dissolve_degenerate(bm, dist=1e-7, edges=bm.edges[:])
+        bm.normal_update()
+        if solid:
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        elif facing:
+            want = site(facing)
+            if sum(f.normal.dot(want) * f.calc_area() for f in bm.faces) < 0:
+                bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        bm.normal_update()
+        limit = math.radians(sharp)
+        for f in bm.faces:
+            f.smooth = True
+            if color is not None:
+                self._paint(f, color)
+        for e in bm.edges:
+            if len(e.link_faces) == 2 and e.calc_face_angle(0) > limit:
+                e.smooth = False
+        # flat faces: project along whichever axis the face looks down, in scene units, each side on its own
+        groups = {}
+        for f in bm.faces:
+            if f[self.flat]:
+                n = f.normal
+                axis = max(range(3), key=lambda i: abs(n[i]))
+                groups.setdefault((axis, n[axis] > 0), []).append(f)
+        k = self.uv_scale / UV_UNIT
+        for (axis, _), faces in groups.items():
+            a, b = [i for i in range(3) if i != axis]
+            lo_a = min(l.vert.co[a] for f in faces for l in f.loops)
+            lo_b = min(l.vert.co[b] for f in faces for l in f.loops)
+            hi = max(max(l.vert.co[a] - lo_a, l.vert.co[b] - lo_b) for f in faces for l in f.loops)
+            squeeze = min(1.0, 1 / max(1e-9, hi * k))
+            for f in faces:
+                for l in f.loops:
+                    l[self.uvl].uv = ((l.vert.co[a] - lo_a) * k * squeeze, (l.vert.co[b] - lo_b) * k * squeeze)
+        bm.faces.layers.int.remove(self.flat)
+        if about_y:
+            bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(about_y, 3, 'Z'), verts=bm.verts[:])
+        if move:
+            bmesh.ops.translate(bm, verts=bm.verts[:], vec=site(move))
+        mesh = own(bpy.data.meshes.new(PREFIX + name))
+        bm.to_mesh(mesh)
+        bm.free()
+        if self.col is not None:
+            mesh.color_attributes.active_color = mesh.color_attributes['Color']
+            mesh.color_attributes.render_color_index = 0
+        return mesh
+
+
+def merged(name, meshes):
+    """join(), keeping the vertex colors switched on when the pieces carry them."""
+    mesh = join(name, meshes)
+    if 'Color' in mesh.color_attributes:
+        mesh.color_attributes.active_color = mesh.color_attributes['Color']
+        mesh.color_attributes.render_color_index = 0
+    return mesh
+
+
 # ---------- materials ----------
 def material(name, color='#FFFFFF', roughness=0.5, metallic=0.0, alpha=1.0, coat=0.0, coat_roughness=0.03,
              sheen=0.0, sheen_roughness=0.5, image=None, vertex_color=False, emission=None, emission_strength=0.0):
     """A plain Principled material: everything here survives glTF export as core PBR or a KHR extension."""
     full = PREFIX + name
-    mat = bpy.data.materials.get(full) or bpy.data.materials.new(full)
+    mat = mine(bpy.data.materials, full) or own(bpy.data.materials.new(full))
     mat.use_nodes = True
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
     nodes.clear()

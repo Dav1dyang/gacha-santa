@@ -22,7 +22,7 @@ BACKDROP = '#EEF0FF'
 
 def stage(sc):
     """Soft light from the upper front, an even glow from everywhere else, and a plain backdrop."""
-    world = bpy.data.worlds.new(gs.PREFIX + 'look_world')
+    world = gs.own(bpy.data.worlds.new(gs.PREFIX + 'look_world'))
     world.use_nodes = True
     nt = world.node_tree
     nt.nodes.clear()
@@ -41,15 +41,15 @@ def stage(sc):
     sc.world = world
     coll = gs.collection('look')
     for name, turn, power in (('key', (48, 0, -28), 1.9), ('rim', (-62, 0, 150), 0.5)):
-        data = bpy.data.lights.new(gs.PREFIX + 'look_' + name, 'SUN')
+        data = gs.own(bpy.data.lights.new(gs.PREFIX + 'look_' + name, 'SUN'))
         data.energy = power
         data.angle = math.radians(35)  # a wide sun: soft-edged shadows
-        ob = bpy.data.objects.new(gs.PREFIX + 'look_' + name, data)
+        ob = gs.own(bpy.data.objects.new(gs.PREFIX + 'look_' + name, data))
         ob.rotation_euler = [math.radians(a) for a in turn]
         coll.objects.link(ob)
-    cam = bpy.data.cameras.new(gs.PREFIX + 'look_camera')
+    cam = gs.own(bpy.data.cameras.new(gs.PREFIX + 'look_camera'))
     cam.type = 'ORTHO'
-    ob = bpy.data.objects.new(gs.PREFIX + 'look_camera', cam)
+    ob = gs.own(bpy.data.objects.new(gs.PREFIX + 'look_camera', cam))
     coll.objects.link(ob)
     sc.camera = ob
     sc.render.engine = 'BLENDER_EEVEE' if 'BLENDER_EEVEE' in {e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items} else 'BLENDER_EEVEE_NEXT'
@@ -96,7 +96,7 @@ def posed(coll, name, at, level='hero', lift=0.0, star=False, color='#F59AB9'):
         if turn:
             hold.rotation_mode = 'YXZ'
             hold.rotation_euler = turn
-        ob = bpy.data.objects.new('%slook_%s_%s' % (gs.PREFIX, name, part), bpy.data.objects[gs.PREFIX + part].data)
+        ob = gs.own(bpy.data.objects.new('%slook_%s_%s' % (gs.PREFIX, name, part), bpy.data.objects[gs.PREFIX + part].data))
         ob.parent = hold
         coll.objects.link(ob)
         if material:
@@ -146,7 +146,7 @@ def uv_sheet(path, mesh, image=None, size=1024):
             t = np.linspace(0, 1, int(max(2, np.abs(q - p).max() * size * 1.5)))[:, None]
             at = np.clip(((p + (q - p) * t) * size).astype(int), 0, size - 1)
             px[at[:, 1], at[:, 0], :3] = (0.16, 0.13, 0.25)
-    out = bpy.data.images.new(gs.PREFIX + 'look_uv', size, size, alpha=False)
+    out = gs.own(bpy.data.images.new(gs.PREFIX + 'look_uv', size, size, alpha=False))
     out.pixels.foreach_set(px.ravel())
     out.filepath_raw = path
     out.file_format = 'PNG'
@@ -177,7 +177,38 @@ def run(folder):
     uv_sheet(os.path.join(folder, 'capsule-uv-bowl.png'), data.meshes[gs.PREFIX + 'capsule_hero_base'], data.images[gs.PREFIX + 'capsule_shell_pink'])
     uv_sheet(os.path.join(folder, 'capsule-uv-paper.png'), data.meshes[gs.PREFIX + 'capsule_hero_roll'], data.images[gs.PREFIX + 'capsule_paper'])
     uv_sheet(os.path.join(folder, 'capsule-uv-lid.png'), data.meshes[gs.PREFIX + 'capsule_hero_lid'])
+    machine_shots(sc, coll, folder)
     return report
+
+
+def machine_shots(sc, coll, folder):
+    """The machine as the page first shows it, from behind, and close on the front panel; then the same
+    front view as clay with every edge drawn; then the UV layout of a few parts."""
+    for ob in sc.objects:
+        ob.hide_render = True
+    parts = [ob for ob in bpy.data.collections[gs.PREFIX + 'machine'].objects if ob.type == 'MESH']
+    for ob in parts:
+        ob.hide_render = ob.name == gs.PREFIX + 'dial_glow'  # the ring of light is dark until a token is in
+    for ob in sc.objects:
+        if ob.type == 'LIGHT':
+            ob.hide_render = False
+    for mat in bpy.data.materials:  # a face that points the wrong way shows up as a hole
+        if mat.name.startswith(gs.PREFIX) and mat.name[len(gs.PREFIX):] not in ('glass', 'bead', 'door', 'lining'):
+            mat.use_backface_culling = True
+    root = bpy.data.objects[gs.PREFIX + 'machine']
+    views = (('front', -0.36, (0, 0, 2.1), 4.7, (1300, 1800)), ('back', math.pi - 0.36, (0, 0, 2.1), 4.7, (1300, 1800)),
+             ('panel', -0.36, (-0.1, 0, 1.25), 2.3, (1500, 1500)), ('top', -0.36, (0.1, 0, 3.75), 2.6, (1500, 1100)))
+    for name, turn, center, width, size in views:
+        root.rotation_euler = (0, 0, turn)
+        aim(sc, center, width, size, tilt=11.0)
+        shot(sc, os.path.join(folder, 'machine-%s.png' % name))
+    as_clay(coll, [ob for ob in parts if not ob.hide_render])
+    for name, turn, center, width, size in views[:1] + views[2:3]:
+        root.rotation_euler = (0, 0, turn)
+        aim(sc, center, width, size, tilt=11.0)
+        shot(sc, os.path.join(folder, 'machine-%s-topology.png' % name))
+    for name in ('body', 'trim_cream', 'dial_knob', 'hat_cone', 'funnel', 'bin_floor'):
+        uv_sheet(os.path.join(folder, 'machine-uv-%s.png' % name), bpy.data.meshes[gs.PREFIX + name], size=768)
 
 
 if __name__ == '__main__':
