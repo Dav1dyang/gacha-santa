@@ -681,18 +681,19 @@ if (!S.p) checkParties();
 addEventListener('pageshow', (e) => {
   if (!e.persisted) return;
   if (!S.p) { renderParties(); checkParties(); }
-  else if (!S.missing && !sameKey(store.get('gs:' + S.p), S.creds) && (S.creds || store.get('gs:' + S.p))) location.reload(); // the key changed while this page was put away
+  else keyGone(); // the party may have been forgotten while this page was put away
 });
-// "Forget in this browser" means every tab. A party page whose key was removed in another tab starts over without
-// it, so nothing private stays on screen. A different key saved elsewhere means a different person, so the page
-// starts over as them instead of carrying on with half of each. A home page redraws its list.
+// "Forget in this browser" means every tab. A party page whose saved key is gone starts over without it, so
+// nothing private stays on screen. That is the only thing another tab can do to this page: when a different key is
+// saved there (someone opened another personal link), this page stays who it was until it is loaded again.
+function keyGone() {
+  if (!S.missing && S.creds && !store.get('gs:' + S.p)) location.reload();
+}
 addEventListener('storage', (e) => {
   if (!e.key || !e.key.startsWith('gs:')) return;
   if (!S.p) return renderParties();
-  if (e.key !== 'gs:' + S.p) return renderOthers();
-  if (S.missing) return;
-  const now = store.get(e.key);
-  if (now ? !sameKey(now, S.creds) : S.creds) location.reload();
+  if (e.key === 'gs:' + S.p) keyGone();
+  else renderOthers();
 });
 // Poll briskly while someone is around, then back off so an idle tab costs almost nothing.
 let tick = 0;

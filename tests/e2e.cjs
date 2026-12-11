@@ -370,6 +370,10 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
     `${await linked.textContent('#main .who')} | ${bensWho} | ${anaWho}`);
   const nowKept = await slotOf(linked);
   check('and it is now the key this browser remembers', nowKept && nowKept.pid === bens.pid && nowKept.token === bens.token);
+  await ana.waitForTimeout(800); // long enough for the other tab's change to reach this one
+  check('the page that was already open stays who it was',
+    (await ana.textContent('#roster .tag.me')).includes('Ana') && (await ana.textContent('#main .who')).trim() === anaWho && (await ana.isVisible('#host')),
+    `${await ana.textContent('#roster .tag.me')} | ${await ana.textContent('#main .who')}`);
   await linked.close();
   // a link that does not work: the browser lets go of the key it was given, and the page shows nobody
   await ana.evaluate(([id, v]) => localStorage.setItem('gs:' + id, v), [anaParty, anaOwn]);
@@ -378,8 +382,10 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   check('a personal link that does not work opens nobody\'s capsule or desk',
     (await linked.locator('#roster .tag.me').count()) === 0 && (await linked.locator('#main .who').count()) === 0 && !(await linked.isVisible('#host')) && !linked.url().includes('#k='));
   await linked.close();
+  // the browser no longer remembers anyone for this party, so the page that was open lets go as well
+  await ana.waitForFunction(() => document.querySelector('#roster .tag') && !document.querySelector('#roster .tag.me') && !document.querySelector('#main .who'), null, { timeout: 20000 });
+  check('and once the browser remembers nobody, the page that was open shows nobody', !(await ana.isVisible('#host')));
   // put Ana's key back for the checks below, the way opening her own link would
-  await ana.waitForFunction(() => !document.querySelector('#roster .tag.me'), null, { timeout: 20000 });
   await ana.evaluate(([id, v]) => localStorage.setItem('gs:' + id, v), [anaParty, anaOwn]);
   await ana.reload({ waitUntil: 'networkidle' });
   await ana.waitForSelector('#host:not([hidden])', { timeout: 20000 });
