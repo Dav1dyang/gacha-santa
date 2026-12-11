@@ -193,47 +193,60 @@ The picture is taken from the page on a phone, by a script that works the machin
 |---|---|---|
 | 1 | Shake hard three times, or press the coin return five times | Coin return presses in, a mint token pops out and tumbles onto the page |
 | 2 | Chase it: lean the phone, shake, or grab and throw it | Token rolls, bounces (a "ting" each time), comes to rest on things |
-| 3 | Tap it, or drop it on the machine | It flies into the slot; the machine turns its own handle; the works start to download |
+| 3 | Tap it, or drop it on the machine | It flies into the slot; the machine turns its own handle |
 | 4 | Tap the star capsule three times (or shake) | It opens: "You found the keys" |
 | 5 | "Open the back", or "Maybe later" | Machine turns around and comes close; the key slides in, turns, the latch is thrown; the door swings open; the camera comes in on the bay; tools appear under it |
 | 6 | Carry the lamp's plug to another socket, or tap the socket | The lamp is that color at once, here. The change is sent then: "The lamp is pink now, for everybody." |
 | 7 | Tap another cap, or carry it to the switch | The same for the button: "The button is a star now, for everybody." |
 | 8 | "Write" | The camera goes across to the paper inside the door; the pen tools appear. "Done" sends the note and comes back to the bay |
 | 9 | "Close it up" | Anything in a hand goes home, the door swings shut, the key turns back and comes out, the machine turns to the front wearing the new look |
-| Later | "Open the back" button under the machine | The works download then, and the door opens the same way |
+| Later | "Open the back" button under the machine | The works download then, if they have not already, and the door opens the same way |
 | Later, by hand | Turn the machine round, tap the keyhole, then tap or turn the key | The same, a step at a time |
 
 The tools under an open door are four buttons: **Lamp color**, **Button**, **Write**, **Close it up**. The
 first two unfold a row of five named choices, with the one in use marked. They do exactly what carrying a
-plug or a cap does, so the two settings need no pointer and no fine aim. With reduced motion both rows are
-unfolded from the start.
+plug or a cap does, so the two settings need no pointer and no fine aim. Otherwise one row is open at a
+time, to keep the tools short. With reduced motion both rows are unfolded from the start, and each button
+still folds and unfolds its own row and says which it is.
 
 ### Its rules and edge cases
 
 | Situation | What happens |
 |---|---|
 | No key | The keyhole rattles and says "Locked. Somebody has the key." The second model file and the notes are never fetched. |
-| A key, and the door is asked for | The works (`/works.glb`, about 30 KB) are fetched then, once. If they cannot be, the door rattles: "The door is stuck. Try again in a moment." |
+| A key, and the door is asked for | The works (`/works.glb`, about 30 KB) are fetched once: when the capsule that holds the key opens, or, on a later visit, when the door is first asked for. If they cannot be, the door rattles: "The door is stuck. Try again in a moment." |
 | A reveal is running | The keyhole and "Open the back" do nothing until it is over. |
-| A reveal starts while the door is open | Whatever is in a hand goes home, the door shuts and latches, the machine turns to the front, and then the reveal begins. |
+| A reveal starts while the door is open | Whatever is in a hand goes home, the door shuts and latches, the machine turns to the front, and then the reveal begins. A machine that has scrolled off the screen is brought back into view first, because it holds still while nobody can see it. With reduced motion the door is closed the same way before the card shows. |
+| "Write" pressed while the door is swinging shut | Nothing: the paper takes ink only while the door stands open. |
+| The key is found, and the page is closed on the card | The key is kept from the moment the capsule opens on it, so it is still there next time. |
+| "Done" pressed twice quickly | The notes are sent one at a time, so the second changes the first instead of leaving a second note. |
+| The phone is held at a steady tilt with the door open | The loose screw slides to the rim and stops there. Nothing more is drawn until the tilt changes. (A party page still waiting for its own token keeps its lamp pulsing, as it does on the front.) |
 | Key in the lock, machine dragged round to the front | The key comes out. |
-| A plug or cap let go over nothing | It goes back to where it was. Nothing is sent. |
+| A plug or cap let go over nothing, or outside the picture | It goes back to where it was. Nothing is sent. A part cannot be drawn outside the bay, but which seat it is over is judged by where the finger is when it lifts, so letting go far away never seats it. |
+| A finger takes hold of a part, a gear or the key, on a phone | The page does not scroll under it, whichever way the finger first moves, so a plug can be lifted straight up. A drag that starts on nothing in particular still scrolls the page up and down, as it does on the front. While a part is held, a second finger on the machine does not scroll the page either. |
+| A second finger while one is carrying, turning or drawing | It is ignored, and lifting it ends nothing. One finger owns a gesture from touch to lift. A part let go over the wrong kind of place is out of the hand at once, so no other finger can carry it on while it wobbles back. |
+| A key that has left the lock while a finger was on it | Letting go opens nothing. |
+| The same part chosen again before the first choice has landed | Only the later one is sent, when the parts have stopped moving. The same choice pressed twice is one choice. A part sent back where it started before it has landed sends nothing. |
+| A phone narrower than about 390 px | The camera comes in closer on the bay (up to 1.19 times), so that neighbouring sockets and spare caps stay at least 44 px apart at 320 px wide. A page resized while the camera is on its way in ends at the right distance for its new size. |
 | The page is resized, hidden or paused with a part in the hand | The same: it goes back, nothing is sent. |
 | When a setting is sent | At the moment the plug or the cap is seated. Never while it is in the hand, and never because the door closed. |
 | What is shown afterwards | What the server answered. The look is not read back. |
-| A second change within five seconds of anybody's | "Give the machine a minute." It stays where it was put, on this screen only, and is sent once more when the door closes. If that is refused too, it goes back quietly. |
-| The site's allowance of changes is used up | "The machine has been changed a lot lately. It is resting for a few hours." It goes back, and is not tried again. |
+| A second change within five seconds of anybody's, or too many tries from one network | "Give the machine a minute." It stays where it was put, on this screen only, and is sent once more when the door closes: no sooner than five seconds after it was turned away, and at once if the door has shut by the time the answer comes. If that is refused as too soon again, it goes back: "The machine was still busy. It is back the way it was." If it meets a spent allowance instead, the next row applies. The second try is never sent while the door is on its way open; a door opened again before the answer came keeps the choice until it next closes. |
+| The site's allowance of changes is used up | "The machine has been changed a lot lately and is resting for an hour or two. Only you can see this change." It stays where it was put, on this screen only, until a look the page has read is next put on (one that was already waiting for the door to close counts). It is not sent again: trying would only cost more. |
+| A refusal the page has no words for, or an answer that is not a look or cannot be read | "The machine did not take that. It is back the way it was." |
+| Two answers come back out of order | The answer to the later change is the one shown. A refusal of an earlier choice that comes in after the same part has been chosen again changes nothing: it is not said, not kept and not tried again. An answer to a read that was asked before this page's own change was taken, or before the board was closed, is dropped. |
 | The owner has pinned the look | "The machine is staying as it is for now." It goes back. |
 | No connection | "Could not reach the machine. It is back the way it was." Nothing is queued: a setting that arrives late would undo somebody else's. |
-| The owner has closed the board (`WALL_OFF=1`) | The door stays locked for key holders too: "The back is closed for now." The machine wears the plain look. |
+| The owner has closed the board (`WALL_OFF=1`) | The door stays locked for key holders too: "The back is closed for now." The machine wears the plain look. The page learns it from the read of the look (the door waits up to four seconds for the first one), from the notes, or from a refused change or note; whichever says so first, an open door is closed up (one caught on its way open goes straight back) and nothing of this page's own is kept to send later. A note refused this way stays on the phone, and is not sent again by itself. |
 | When the look is read | Once per page, after the machine has loaded; a party page asks again when its tab comes back to the front, at most once a minute. One exact address, `GET /api/santa?look=1`, with nothing added, so the network can hand everybody the same copy. |
 | A new look arrives mid-reveal, or while this door is open | It waits, and is put on when the machine is idle with its door shut. A reveal never changes color half way. |
-| Somebody else changed the look | A page already open shows it after its next read. The network may keep a copy for up to a day, and is told to drop it when a change is saved. |
+| Somebody else changed the look | A page already open shows it after its next read. The network may keep a copy for up to a day (and hand it out for up to ten minutes more while it fetches a fresh one), and is told to drop it when a change is saved. |
 | Ordinary shaking | Only rattles the capsules. It takes three jolts of roughly twice that force. |
-| Shaking during your own reveal | Counts toward the crank or the crack, never toward the token. |
+| Shaking during your own reveal | Counts toward the crank or the crack, never toward the token: jolts made while a reveal is running are not saved up for afterwards. |
 | Already have the key | Neither shaking nor the coin return gives a second token. |
 | Token ignored | It stays where it rolled until the page is reloaded. It sleeps when still, so it costs nothing. |
 | Token tapped while a reveal is running, or the machine is turned around | It hops out of your fingers. Try again after. |
+| Your own token pressed, and the machine scrolled away again while it turns to the front | It goes on turning and takes the token: a machine with a token on its way is not held still for being off screen. |
 | Your own token still waiting (handle locked) | The stray token works anyway; afterward the machine is locked for your token again. With the door open, the gears are locked too, and rattle. |
 | Reduced motion | Tilt is off, so shaking gives nothing; the coin return still does. The door and the camera jump instead of swinging, with a short fade across the jump. |
 | Keyboard only, with a key | "Open the back", the four tools, the choices and the pen's buttons are all ordinary buttons, and focus stays on the one that was pressed. Drawing a note needs a pointer. |
@@ -241,12 +254,12 @@ unfolded from the start.
 | Page scrolls while writing | Touches on the paper draw instead of scrolling. Scroll from anywhere outside the machine. |
 | Marker runs dry mid-line | The line ends there, a dry squeak, and a hint: undo a line to get ink back. A scratch uses the same allowance. |
 | Too many lines | 40 lines per note; the 41st is refused the same way. |
-| "Done" with no connection | The note is kept on the phone, a message says so, and it is sent again on the next "Done" or the next visit. |
+| "Done" with no connection | The note is kept on the phone, a message says so, and it is sent again on the next "Done" or the next visit. It is kept from the moment "Done" is pressed, so a page closed straight afterwards loses nothing. An answer that does not say the note was taken counts as not sent. Known limit: if the server took a new note and its answer was lost on the way back, the next save leaves a second copy that this phone cannot rub out (it ages off the paper like any other). |
 | The paper is full | It keeps the newest 60 notes. The oldest gives way. |
 | Somebody draws something they should not | See "For the site's owner" below. |
 | Private browsing, storage blocked | The key and the note last until the page is closed. |
-| Two people write at the same moment | Both are kept: writes are conditional and retried, the same way sign-ups are. |
-| Language switch | The token's label, the tools, the choices and the card change in place. |
+| Two people write at the same moment | Both are kept: writes are conditional and retried, the same way sign-ups are. Under very heavy traffic a write can still be turned away after six tries; the note is then kept on the phone like any other that did not get through. |
+| Language switch | The token's label, the tools and the choices change in place. A prize card already on the screen keeps the language it was made in. |
 
 ### What is stored, and who can see it
 
