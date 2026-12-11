@@ -187,8 +187,8 @@ def machine_shots(sc, coll, folder):
     for ob in sc.objects:
         ob.hide_render = True
     parts = [ob for ob in gs.made(bpy.data.collections, 'machine').objects if ob.type == 'MESH']
-    for ob in parts:
-        ob.hide_render = ob.name == gs.PREFIX + 'dial_glow'  # the ring of light is dark until a token is in
+    for ob in parts:  # the ring of light is dark until a token is in; the spare caps stand beside the machine, out of the picture
+        ob.hide_render = ob.name == gs.PREFIX + 'dial_glow' or ob.name.startswith(gs.PREFIX + 'cap_')
     for ob in sc.objects:
         if ob.type == 'LIGHT':
             ob.hide_render = False
@@ -202,13 +202,37 @@ def machine_shots(sc, coll, folder):
         root.rotation_euler = (0, 0, turn)
         aim(sc, center, width, size, tilt=11.0)
         shot(sc, os.path.join(folder, 'machine-%s.png' % name))
+    inside_shots(sc, root, folder, '')
     as_clay(coll, [ob for ob in parts if not ob.hide_render])
     for name, turn, center, width, size in views[:1] + views[2:3]:
         root.rotation_euler = (0, 0, turn)
         aim(sc, center, width, size, tilt=11.0)
         shot(sc, os.path.join(folder, 'machine-%s-topology.png' % name))
+    works = [ob for ob in gs.made(bpy.data.collections, 'works').objects if ob.type == 'MESH']
+    for ob in works:
+        ob.hide_render = False  # so the copies that draw their edges are in the picture too
+    as_clay(coll, works)
+    inside_shots(sc, root, folder, '-topology')
     for name in ('body', 'trim_cream', 'trim_coral', 'card_paper', 'dial_knob', 'hat_cone', 'funnel', 'bin_floor'):
         uv_sheet(os.path.join(folder, 'machine-uv-%s.png' % name), gs.made(bpy.data.meshes, name), size=768)
+
+
+def inside_shots(sc, root, folder, suffix):
+    """The service door swung open, with the works behind it: the back as the page first shows it, and the
+    bay square-on. The works are in the picture only for these."""
+    works = [ob for ob in gs.made(bpy.data.collections, 'works').objects if ob.type == 'MESH']
+    swing = gs.made(bpy.data.objects, 'service_swing')
+    for ob in works:
+        ob.hide_render = False
+    for name, turn, center, width, size, tilt, open_ in (('inside', math.pi - 0.36, (-0.55, 0, 1.3), 3.5, (1650, 1500), 11.0, 105.0),
+                                                         ('bay', math.pi, (0, 0, 1.26), 1.95, (1200, 1500), 0.0, 180.0)):  # an upright picture: its width is its height here
+        root.rotation_euler = (0, 0, turn)
+        swing.rotation_euler = (0, 0, -math.radians(open_))  # the page turns it about its upright axis, which is z here
+        aim(sc, center, width, size, tilt=tilt)
+        shot(sc, os.path.join(folder, 'machine-%s%s.png' % (name, suffix)))
+    swing.rotation_euler = (0, 0, 0)
+    for ob in works:
+        ob.hide_render = True
 
 
 if __name__ == '__main__':

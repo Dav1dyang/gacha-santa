@@ -412,6 +412,41 @@ class Piece:
         for f in self.bm.faces:
             f[self.flat] = 1
 
+    def pocket(self, facing, outline, depth, lip=0.0, seg=3):
+        """Sink a hollow with a floor into the flat face that looks along `facing`, which is (0, 0, 1) or
+        (0, 0, -1) in the site's axes. A hollow, never a hole: what moves about inside the lump stays hidden.
+        outline is its mouth on that face, in x and y, the same on both sides of its middle lines (a
+        rounded() rectangle). lip rounds the mouth over, in `seg` steps."""
+        bm, fz = self.bm, facing[2]
+        bm.normal_update()
+        want = site(facing)
+        face = max((f for f in bm.faces if f.normal.dot(want) > 0.999), key=lambda f: f.calc_area())
+        corners = list(face.verts)
+        out = sum(v.co.dot(want) for v in corners) / len(corners)  # how far out the face stands
+        bmesh.ops.delete(bm, geom=[face], context='FACES_ONLY')
+
+        def ring(grown, sunk):
+            return [bm.verts.new(site((x, y, fz * (out - sunk)))) for x, y in (grow(outline, grown) if grown else outline)]
+        turns = [math.pi / 2 * i / seg for i in range(seg + 1)] if lip else [math.pi / 2]
+        rings = [ring(lip * (1 - math.sin(a)), lip * (1 - math.cos(a))) for a in turns] + [ring(0.0, depth)]
+        n = len(outline)
+        made = []
+        # the face's own four corners each take the points of the mouth that lie in their quarter
+        quarter = lambda x, y: (x > 0, y > 0)
+        own_corner = {quarter(v.co.x, v.co.z): v for v in corners}
+        mouth = grow(outline, lip) if lip else outline
+        for i in range(n):
+            j = (i + 1) % n
+            a, b = quarter(*mouth[i]), quarter(*mouth[j])
+            made.append(bm.faces.new((own_corner[a], rings[0][i], rings[0][j]) if a == b else (own_corner[a], rings[0][i], rings[0][j], own_corner[b])))
+        for near, far in zip(rings, rings[1:]):
+            for i in range(n):
+                j = (i + 1) % n
+                made.append(bm.faces.new((near[i], near[j], far[j], far[i])))
+        for f in made:
+            f[self.flat] = 1
+        self._ladder(rings[-1], outline)
+
     def plate(self, outline, depth, soft, seg=3, back=True, front_hole=None, color=None):
         """A flat plate with softly rounded edges: the outline is its flat front face, which then swells by
         `soft` as it turns the corner (the page's slab()). It lies in x and y, centered on z. back=False

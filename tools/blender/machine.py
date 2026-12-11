@@ -40,8 +40,18 @@ WIN_R = (WIN_H * WIN_H / 4 + BOW * BOW) / (2 * BOW)
 WIN_A = math.asin(WIN_H / 2 / WIN_R)
 WIN_Z = D / 2 - WIN_R * math.cos(WIN_A)
 GX = W / 2 - 0.012
-BOARD_W, BOARD_H, BOARD_Y = 1.24, 1.6, BASE + LOW_H / 2 + 0.02
 BACK = -D / 2
+# The back is a service door. It hangs on the left as you face the back (that is +x here), stands proud of
+# the body, and closes a bay sunk into it. The paper on its inside is the size the note board always was.
+DOOR_W, DOOR_H, DOOR_T = 1.36, 1.96, 0.07
+DOOR_Y = BASE + LOW_H / 2          # the door's middle, and the bay's
+DOOR_GAP = 0.006                   # the air between the shut door and the body
+HINGE_X, HINGE_Y = 0.73, 0.62      # the line the door swings about, and how far up and down from the middle its two hinges sit
+BAY_W, BAY_H, BAY_D = 1.12, 1.72, 0.4
+BOARD_W, BOARD_H, BOARD_DROP = 1.24, 1.6, 0.13  # the writing paper, and how far below the door's middle its own middle is
+KEYHOLE = (-0.43, 0.79)            # the keyhole, measured from the door's middle
+LOCK_SCALE = 2.6                   # the door's lock is the lid's little lock, drawn this many times larger
+LOCK_OUT = 0.015                   # how far the middle of that lock stands out from the door's outer face
 
 BODY, MINT, CREAM, SNOW, PLUM = '#EF6567', '#80DAAC', '#FFF1DE', '#FFF8EE', '#3B1F47'
 # look B: warm white moulded plastic, a coral lid and dial ring, cream trim
@@ -71,8 +81,11 @@ def dome(rx, rz, n, steps, low=-90.0, axis='z', at=(0, 0, 0)):
 
 # ---------- the body ----------
 def body():
+    """The lower half: a box with every edge rounded. The bay behind the service door is sunk into its back:
+    a hollow with a floor, so the capsule dropping through the middle of the body is never seen from it."""
     p = Piece()
     p.box(W, LOW_H, D, 0.16, 6)
+    p.pocket((0, 0, -1), gs.rounded(BAY_W, BAY_H, 0.1, 3, soft=False), BAY_D, lip=0.03)
     return p.done('body')
 
 
@@ -161,9 +174,13 @@ def flats():
     for i in range(4):
         patch(gs.rounded(0.62, 0.05, 0.025, 4, soft=False), 'z', VENT, (0, 0, -1), (0, SEAM + 0.5 + i * 0.13, BACK - 0.001))
     patch(arch(), 'z', INSIDE, (0, 0, 1), (CHUTE[0], CHUTE[1] - 0.02, FRONT - 0.027))
-    line = gs.rounded(W + 0.004, D + 0.004, 0.162, 6, soft=False)  # the body's own outline, a hair outside it
+    # The body's own outline, a hair outside it. The outline starts and ends on the back, so the line is
+    # left open there, stopping at either side of the doorway: the service door covers the gap when shut.
+    line = gs.rounded(W + 0.004, D + 0.004, 0.162, 6, soft=False)
+    jamb = BAY_W / 2 + 0.03
+    line = [(jamb, line[0][1])] + line + [(-jamb, line[-1][1])]
     p = Piece()
-    p.loft([[(x, LINE_Y - 0.006, z) for x, z in line], [(x, LINE_Y + 0.006, z) for x, z in line]], flat=True, color=PART_LINE)
+    p.loft([[(x, LINE_Y - 0.006, z) for x, z in line], [(x, LINE_Y + 0.006, z) for x, z in line]], closed=False, flat=True, color=PART_LINE)
     out.append(p.done('part_line'))
     p = Piece()
     p.loft([[(SEAM_X - 0.005, 0.3, D / 2 + 0.001), (SEAM_X + 0.005, 0.3, D / 2 + 0.001)], [(SEAM_X - 0.005, LINE_Y, D / 2 + 0.001), (SEAM_X + 0.005, LINE_Y, D / 2 + 0.001)]], closed=False, flat=True, color=PART_LINE)
@@ -172,14 +189,10 @@ def flats():
 
 
 def trim_cream():
-    """The cream fittings that never move: the note board's backing plate, the long pill the coin unit
-    sits on, the raised lip round the exit, the scoop tray under it (a real dish, open underneath where
-    nobody looks), and the two curved arrows that stand proud of the coral ring round the dial."""
+    """The cream fittings that never move: the long pill the coin unit sits on, the raised lip round the
+    exit, the scoop tray under it (a real dish, open underneath where nobody looks), and the two curved
+    arrows that stand proud of the coral ring round the dial."""
     out = []
-    soft = 0.02
-    p = Piece()
-    p.plate(gs.rounded(BOARD_W + 0.12 - 2 * soft, BOARD_H + 0.12 - 2 * soft, 0.14, 5), 0.05, soft, back=False)
-    out.append(p.done('backplate', about_y=math.pi, move=(0, BOARD_Y, BACK - 0.012)))
     soft = 0.03
     p = Piece()
     p.plate(gs.rounded(1.2 - 2 * soft, 0.44 - 2 * soft, 0.19, 6), 0.08, soft, back=False)
@@ -260,15 +273,23 @@ def slip_paper():
 
 
 def screws():
-    """Pan-head screws: four holding the note board on at the back, four at the corners of the name band
-    on the side, two beside the seam down the front."""
+    """The steel fittings that never move. Pan-head screws: four at the corners of the name band on the
+    side, two beside the seam down the front. And the two hinges the service door hangs on: a barrel on the
+    line the door swings about, on a block that stands on the body. The barrel is thinner than the gap
+    between that line and the door's edge, and the block keeps to the body's side of the door's outer
+    face, so the door swings a full half turn and touches neither."""
     profile = [(0.028, 0.0), (0.028, 0.006), (0.024, 0.013), (0.015, 0.018), (0.0, 0.02)]
     out = []
+    axis = BACK - DOOR_GAP - DOOR_T
+    for sy in (-1, 1):
+        p = Piece()
+        p.loft(gs.revolve([(0.0, -0.15), (0.03, -0.15), (0.045, -0.135), (0.045, 0.135), (0.03, 0.15), (0.0, 0.15)], 8, 'y'))
+        out.append(p.done('barrel', move=(HINGE_X, DOOR_Y + sy * HINGE_Y, axis)))
+        p = Piece()
+        p.box(0.07, 0.26, 0.12, 0.02, 1)
+        out.append(p.done('block', move=(HINGE_X - 0.005, DOOR_Y + sy * HINGE_Y, BACK)))
     for sx in (-1, 1):
         for sy in (-1, 1):
-            p = Piece()
-            p.loft(gs.revolve(profile, 10, 'z'))
-            out.append(p.done('screw', about_y=math.pi, move=(sx * (BOARD_W / 2 + 0.005), BOARD_Y + sy * (BOARD_H / 2 + 0.005), BACK - 0.03)))
             p = Piece()
             p.loft(gs.revolve(profile, 10, 'z'))
             out.append(p.done('screw', about_y=math.pi / 2, move=(W / 2 - 0.004, BAND[1] + sy * (BAND[3] / 2 + 0.045), BAND[0] + sx * (BAND[2] / 2 - 0.04))))
@@ -277,6 +298,78 @@ def screws():
         p.loft(gs.revolve(profile, 10, 'z'))
         out.append(p.done('screw', move=(SEAM_X + 0.05, y, D / 2 - 0.004)))
     return gs.merged('screws', out)
+
+
+# ---------- the service door ----------
+# All three are built about the line the door swings on, which runs up its outer face 0.05 out from its
+# edge: x is measured back from that line toward the door's far edge, z from the outer face in toward the body.
+def service_door():
+    """The door itself: a thick plate, soft at every edge, the same on both faces."""
+    soft = 0.02
+    p = Piece()
+    p.plate(gs.rounded(DOOR_W - 2 * soft, DOOR_H - 2 * soft, 0.1, 4), DOOR_T, soft, seg=2)
+    return p.done('service_door', about_y=math.pi, move=(-HINGE_X, 0, DOOR_T / 2))
+
+
+def service_trim():
+    """The two steel straps that carry the door, one beside each hinge. They move with it."""
+    out = []
+    soft, long_, tall, thick = 0.008, 0.36, 0.11, 0.024
+    for sy in (-1, 1):
+        p = Piece()
+        p.plate(gs.rounded(long_ - 2 * soft, tall - 2 * soft, tall / 2 - soft, 3), thick, soft, seg=1, back=False)
+        out.append(p.done('strap', about_y=math.pi, move=(-0.05 - long_ / 2, sy * HINGE_Y, -thick / 2)))
+    return gs.merged('service_trim', out)
+
+
+def service_paper():
+    """The paper on the inside of the door, where notes are written. It is flat and its UVs are the whole
+    picture (u across, v up, as you read it with the door open), so the page can paint it and can tell
+    where on it a finger is."""
+    def point(u, v):
+        return (-HINGE_X + (u - 0.5) * BOARD_W, -BOARD_DROP + (v - 0.5) * BOARD_H, DOOR_T + 0.002)
+    return gs.sheet('service_paper', 1, 1, point)
+
+
+# ---------- the caps the coin return button can wear ----------
+# The round one (return_btn, below) is the one it has always worn. Each of these sits on the same seat: built
+# about the same point, face to the front, as tall as the round one, and sunk as deep into the panel.
+def cap(name, outline, top=0.036, sunk=0.04):
+    """A cap with the given outline: a softly domed face, a rounded shoulder, straight sides."""
+    rings = [[(0, 0, top)]]
+    for scale, z in ((0.6, top - 0.003), (0.92, top - 0.012), (1.0, top - 0.027), (1.0, -sunk)):
+        rings.append([(x * scale, y * scale, z) for x, y in outline])
+    p = Piece()
+    p.loft(rings, flat=True)
+    return p.done(name)
+
+
+def cap_star():
+    turn = lambda a, r: (r * math.cos(math.radians(a)), r * math.sin(math.radians(a)))
+    outline = []
+    for k in range(5):  # each point is blunted: three points across its tip, then the notch
+        a = 90 + 72 * k
+        outline += [turn(a - 10, 0.061), turn(a, 0.066), turn(a + 10, 0.061), turn(a + 36, 0.037)]
+    return cap('cap_star', outline)
+
+
+def cap_heart():
+    outline = []
+    for i in range(18):  # the usual heart curve, with a point on the notch and one on the tip
+        t = math.tau * i / 18
+        outline.append((-16 * math.sin(t) ** 3, 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t) + 2.5))
+    return cap('cap_heart', [(x * 0.0041, y * 0.0041) for x, y in outline])
+
+
+def cap_square():
+    return cap('cap_square', gs.rounded(0.12, 0.12, 0.032, 3, soft=False))
+
+
+def cap_dish():
+    """An arcade button: a raised rim round a shallow dish."""
+    p = Piece()
+    p.loft(gs.revolve([(0.0, 0.02), (0.028, 0.022), (0.042, 0.029), (0.049, 0.036), (0.056, 0.035), (0.062, 0.026), (0.062, -0.04)], 14, 'z'))
+    return p.done('cap_dish')
 
 
 # ---------- the cap's lock ----------
@@ -517,12 +610,28 @@ def build(coll):
     part('lamp_seat', lamp_seat(), snow, (-0.42, SLOT[1], FRONT + 0.03))
     part('lamp', lamp(), m('lamp', SNOW, roughness=0.4), (-0.42, SLOT[1], FRONT + 0.045))
     part('funnel', funnel(), steel, (SLOT[0], SLOT[1], FRONT + 0.04))
-    part('return_btn', return_btn(), m('clay_mint', MINT, **clay), (0.44, SLOT[1], FRONT + 0.035))
+    mint = m('clay_mint', MINT, **clay)
+    part('return_btn', return_btn(), mint, (0.44, SLOT[1], FRONT + 0.035))
+    for i, make in enumerate((cap_star, cap_heart, cap_square, cap_dish)):  # the spare caps, set down in a row beside the machine
+        part(make.__name__, make(), mint, (1.2 + 0.22 * i, 0.04, 1.0)).parent.rotation_euler = (-math.pi / 2, 0, 0)
+
+    swing = hold('service_swing', (HINGE_X, DOOR_Y, BACK - DOOR_GAP - DOOR_T))  # the line the door swings about
+    made['service_door'] = gs.put('service_door', service_door(), coll, cream, swing)
+    made['service_trim'] = gs.put('service_trim', service_trim(), coll, steel, swing)
+    made['service_paper'] = gs.put('service_paper', service_paper(), coll, paper, swing)
 
     on_cap = hold('lock_at', (0.52, SEAM + TOP_H + 0.14, D / 2 + 0.03))  # on the front edge of the lid
     on_cap.rotation_euler = (math.pi / 2, 0, 0)  # laid on its back, face to the front
     made['lock'] = gs.put('lock', lock(), coll, steel, on_cap)
-    made['lock_keyhole'] = gs.put('lock_keyhole', lock_keyhole(), coll, m('plum', PLUM, roughness=1.0), on_cap)
+    plum = m('plum', PLUM, roughness=1.0)
+    made['lock_keyhole'] = gs.put('lock_keyhole', lock_keyhole(), coll, plum, on_cap)
+    # The service door's lock is the same shape drawn again, larger: the page does that itself, so here it is
+    # only stood in place to be looked at, and is left out of what build() hands back (nothing is in the file twice).
+    on_door = hold('service_lock_at', (-HINGE_X + KEYHOLE[0], KEYHOLE[1], -LOCK_OUT), swing)
+    on_door.rotation_euler = (math.pi / 2, 0, math.pi)  # face to the back, the slot of the keyhole hanging down
+    on_door.scale = (LOCK_SCALE, LOCK_SCALE, LOCK_SCALE)
+    gs.put('service_lock_seen', made['lock'].data, coll, None, on_door)
+    gs.put('service_keyhole_seen', made['lock_keyhole'].data, coll, None, on_door)
 
     shell = hold('shell', (0, WIN_Y, 0))
     made['shell_glass'] = gs.put('shell_glass', shell_glass(), coll, glass, shell)
