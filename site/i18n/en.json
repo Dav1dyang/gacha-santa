@@ -207,6 +207,7 @@
   "pen.color.2": "Green",
   "pen.color.3": "Blue",
   "pen.ink": "{n}% of the ink is left",
+  "pen.room": "{n}% of the room in your note is left",
   "pen.undo": "Undo",
   "pen.clear": "Erase mine",
   "pen.done": "Done",
@@ -245,7 +246,9 @@
   "key.said.cap.square": "The button is a square now, for everybody.",
   "key.said.cap.dish": "The button is an arcade dish now, for everybody.",
   "key.fail": "Could not reach the machine. It is back the way it was.",
+  "key.refused": "The machine did not take that. It is back the way it was.",
   "key.wait": "Give the machine a minute.",
-  "key.resting": "The machine has been changed a lot lately. It is resting for a few hours.",
+  "key.late": "The machine was still busy. It is back the way it was.",
+  "key.resting": "The machine has been changed a lot lately and is resting for an hour or two. Only you can see this change.",
   "key.pinned": "The machine is staying as it is for now."
 }

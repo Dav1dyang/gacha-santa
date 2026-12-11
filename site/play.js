@@ -118,6 +118,7 @@ let token = null; // the token button currently on the page, if any
 let makeLoose = null; // builds the capsule that rolls loose over the page (made on first use)
 let loose = null;
 let releaseHolds = () => {}; // lets the machine draw again no matter what was holding it still
+let noHolds = false; // the machine is on its way round to take a token: it is not held still, even off screen
 let cancelTurn = null; // set while a token is in and the handle has not been turned: calling it hands the token back
 const labels = () => ({ sign: t('machine.plate'), price: t('machine.price'), rule: t('machine.rule') });
 const describe = () => { const n = Math.max(0, shown - away.length); canvas.setAttribute('aria-label', n ? t('machine.count', { n }) : t('machine.label')); };
@@ -159,7 +160,7 @@ async function loadToy() {
     // Drawing 3D competes with everything else a phone is doing. The machine holds still while someone types,
     // while the page is scrolling, and whenever it is off screen or the tab is in the background.
     const holds = new Set();
-    const hold = (why, on) => { if (on && !busy) holds.add(why); else holds.delete(why); toy.setPaused(holds.size > 0); };
+    const hold = (why, on) => { if (on && !busy && !noHolds) holds.add(why); else holds.delete(why); toy.setPaused(holds.size > 0); };
     releaseHolds = () => { holds.clear(); toy.setPaused(false); };
     const typing = (e) => e.target && e.target.tagName === 'INPUT' && !e.target.readOnly;
     document.addEventListener('focusin', (e) => { if (typing(e)) hold('typing', true); });
@@ -398,7 +399,15 @@ function makeToken(text, label, onInsert) {
   return btn;
 }
 async function flyToSlot(btn) {
-  if (toy && toy.facing() === 'back') await toy.face('front'); // the slot is on the front
+  // The slot is on the front. Turning to it can mean closing the door on the back first, and a machine that is
+  // off screen holds still: so it is let go, and brought into view, before anything waits for it to move.
+  if (toy && toy.facing() === 'back') {
+    noHolds = true; // scrolled away again while it turns, it still turns: the token is already spent
+    releaseHolds();
+    const r = frame.getBoundingClientRect();
+    if (r.bottom < 60 || r.top > innerHeight - 60) frame.scrollIntoView({ block: 'center' });
+    try { await toy.face('front'); } finally { noHolds = false; }
+  }
   if (reduced || !toy) { btn.style.visibility = 'hidden'; return; }
   sfx.whoosh();
   let slot = toy.slotPoint();
@@ -634,6 +643,7 @@ async function play({ name, wish, color, index = -1, viaDrag, onOpen, egg = fals
     if (live() && !skipped) await ball.open(); else { cap.classList.add('open'); await wait(skipped ? 0 : 380); }
     if (ball) { ball.hide(); cap.hidden = true; }
   } else {
+    if (toy) await toy.face('front'); // with reduced motion too, a door left open on the back is closed before the card shows
     stage.hidden = false;
   }
   // The capsule is open.
