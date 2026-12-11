@@ -35,7 +35,7 @@ site/assets/models.glb      the packed file, committed, copied to public/ by the
 To rebuild after changing a script (Blender 5.3 or later; nothing is opened, nothing in your own files is touched):
 
 ```
-/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/blender/build.py -- /tmp/models.raw.glb
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/blender/build.py -- /tmp/models.raw.glb
 node tools/pack-models.mjs /tmp/models.raw.glb site/assets/models.glb
 npm test
 ```
@@ -46,14 +46,15 @@ budget, and that the page and `machine.py` still agree on the machine's measurem
 result before wiring it up, `look.py` renders the pictures used for the look check:
 
 ```
-/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python tools/blender/look.py -- /tmp/look
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/blender/look.py -- /tmp/look
 ```
 
-Use a Blender started this way for building and rendering. The scripts also run inside an open Blender
-(they keep to a scene of their own, `GS_Models`, mark every datablock they create with a `gs_made`
-property, and a rebuild removes only what carries that mark, so your own data stays whatever it is called),
-which is handy for looking at a part while shaping it, but exporting from an open session is not needed
-and not recommended.
+The scripts run only in a Blender started this way: in the background, with no file open. Inside an open
+Blender, or on a saved file, they stop with a message before they make or remove anything. They find and
+remove their own data by name and by a `gs_made` mark, and neither can prove who made a datablock (a copy
+you make of one of their objects carries the mark along, and an object of yours can sit on one of their
+meshes), so they do not run where your work is. To look at the models in your own Blender, import the raw
+GLB there (File, Import, glTF 2.0): it holds the named parts with their UVs and plain materials.
 
 The page loads the file next to the 3D code, after the page has painted (`loadToy` in `site/play.js`).
 `loadModels` in `site/toy3d.js` reads it once and keeps each shape by name; `shape('body')` hands one out.

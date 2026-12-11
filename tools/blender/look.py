@@ -1,10 +1,10 @@
 # Renders the models for a look check, without the site: a beauty picture, the same view as clay with
 # every edge drawn, and each texture with its UV layout on top.
 #
-#   blender --background --factory-startup --python tools/blender/look.py -- <folder for the pictures>
+#   blender --background --factory-startup --python-exit-code 1 --python tools/blender/look.py -- <folder for the pictures>
 #
-# Run it in a Blender of its own (as above), not in one you are working in: it renders, and it leaves
-# its camera, lights and posed copies behind in the GS_Models scene.
+# Like the build, it runs only in a Blender of its own (as above) and stops with a message inside an open
+# Blender or on a saved file.
 import math
 import os
 import sys
@@ -96,7 +96,7 @@ def posed(coll, name, at, level='hero', lift=0.0, star=False, color='#F59AB9'):
         if turn:
             hold.rotation_mode = 'YXZ'
             hold.rotation_euler = turn
-        ob = gs.own(bpy.data.objects.new('%slook_%s_%s' % (gs.PREFIX, name, part), bpy.data.objects[gs.PREFIX + part].data))
+        ob = gs.own(bpy.data.objects.new('%slook_%s_%s' % (gs.PREFIX, name, part), gs.made(bpy.data.objects, part).data))
         ob.parent = hold
         coll.objects.link(ob)
         if material:
@@ -174,9 +174,9 @@ def run(folder):
     as_clay(coll, made)
     shot(sc, os.path.join(folder, 'capsule-topology.png'))
     data = bpy.data
-    uv_sheet(os.path.join(folder, 'capsule-uv-bowl.png'), data.meshes[gs.PREFIX + 'capsule_hero_base'], data.images[gs.PREFIX + 'capsule_shell_pink'])
-    uv_sheet(os.path.join(folder, 'capsule-uv-paper.png'), data.meshes[gs.PREFIX + 'capsule_hero_roll'], data.images[gs.PREFIX + 'capsule_paper'])
-    uv_sheet(os.path.join(folder, 'capsule-uv-lid.png'), data.meshes[gs.PREFIX + 'capsule_hero_lid'])
+    uv_sheet(os.path.join(folder, 'capsule-uv-bowl.png'), gs.made(data.meshes, 'capsule_hero_base'), gs.made(data.images, 'capsule_shell_pink'))
+    uv_sheet(os.path.join(folder, 'capsule-uv-paper.png'), gs.made(data.meshes, 'capsule_hero_roll'), gs.made(data.images, 'capsule_paper'))
+    uv_sheet(os.path.join(folder, 'capsule-uv-lid.png'), gs.made(data.meshes, 'capsule_hero_lid'))
     machine_shots(sc, coll, folder)
     return report
 
@@ -186,16 +186,16 @@ def machine_shots(sc, coll, folder):
     front view as clay with every edge drawn; then the UV layout of a few parts."""
     for ob in sc.objects:
         ob.hide_render = True
-    parts = [ob for ob in bpy.data.collections[gs.PREFIX + 'machine'].objects if ob.type == 'MESH']
+    parts = [ob for ob in gs.made(bpy.data.collections, 'machine').objects if ob.type == 'MESH']
     for ob in parts:
         ob.hide_render = ob.name == gs.PREFIX + 'dial_glow'  # the ring of light is dark until a token is in
     for ob in sc.objects:
         if ob.type == 'LIGHT':
             ob.hide_render = False
     for mat in bpy.data.materials:  # a face that points the wrong way shows up as a hole
-        if mat.name.startswith(gs.PREFIX) and mat.name[len(gs.PREFIX):] not in ('glass', 'bead', 'door', 'lining'):
+        if mat.get(gs.MARK) and mat.name[len(gs.PREFIX):] not in ('glass', 'bead', 'door', 'lining'):
             mat.use_backface_culling = True
-    root = bpy.data.objects[gs.PREFIX + 'machine']
+    root = gs.made(bpy.data.objects, 'machine')
     views = (('front', -0.36, (0, 0, 2.1), 4.7, (1300, 1800)), ('back', math.pi - 0.36, (0, 0, 2.1), 4.7, (1300, 1800)),
              ('panel', -0.36, (-0.1, 0, 1.25), 2.3, (1500, 1500)), ('top', -0.36, (0.1, 0, 3.75), 2.6, (1500, 1100)))
     for name, turn, center, width, size in views:
@@ -208,7 +208,7 @@ def machine_shots(sc, coll, folder):
         aim(sc, center, width, size, tilt=11.0)
         shot(sc, os.path.join(folder, 'machine-%s-topology.png' % name))
     for name in ('body', 'trim_cream', 'dial_knob', 'hat_cone', 'funnel', 'bin_floor'):
-        uv_sheet(os.path.join(folder, 'machine-uv-%s.png' % name), bpy.data.meshes[gs.PREFIX + name], size=768)
+        uv_sheet(os.path.join(folder, 'machine-uv-%s.png' % name), gs.made(bpy.data.meshes, name), size=768)
 
 
 if __name__ == '__main__':

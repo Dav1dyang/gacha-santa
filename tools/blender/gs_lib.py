@@ -1,5 +1,6 @@
-# Shared helpers for the Gacha Santa models. Everything this makes in Blender is named GS_..., lives in its
-# own scene (GS_Models), and can be removed again with wipe(), which takes only what these scripts made.
+# Shared helpers for the Gacha Santa models. These scripts run only in a Blender started for the job (in the
+# background, with no file open: see alone()), never inside one somebody is working in. Everything they
+# make is named GS_..., lives in its own scene (GS_Models), carries a mark, and wipe() removes it again.
 #
 # Axes: Blender is Z up and the site (three.js, glTF) is Y up. The exporter turns Blender (x, y, z) into
 # (x, z, -y), so the front of every model faces Blender -Y and "up" is Blender +Z.
@@ -24,20 +25,52 @@ def srgb(hex_color):
     return tuple(out)
 
 
+def alone():
+    """Stop unless this Blender was started for the job: in the background, with no saved file open.
+
+    These scripts find, change and remove data by name and by mark, and neither can prove who made a
+    datablock: a copy somebody makes of one of our objects carries our mark along, and their object can sit
+    on our mesh, which would go when the mesh does. So the scripts do not run where anybody's work is."""
+    if not bpy.app.background or bpy.data.filepath:
+        raise RuntimeError('Run this in a Blender of its own: blender --background --factory-startup --python <script>. '
+                           'It does not run inside an open Blender or on a saved file (see docs/models.md).')
+
+
 def own(block):
-    """Mark a datablock as made by these scripts. wipe() removes marked data and nothing else, so anything
-    the file's owner made stays, whatever it is called and whichever scene it is in."""
+    """Mark a datablock as made by these scripts. wipe() removes marked data and nothing else."""
     block[MARK] = 1
     return block
 
 
 def mine(store, name):
-    """The datablock of that name, if these scripts made it."""
+    """The datablock of that name if these scripts made it, None if there is none. One of that name without
+    the mark is not ours: the script stops, and neither uses it, changes it nor numbers a new one around it."""
     block = store.get(name)
-    return block if block is not None and block.get(MARK) else None
+    if block is not None and not block.get(MARK):
+        raise RuntimeError('%s is already in this Blender and these scripts did not make it. '
+                           'Start a clean one: blender --background --factory-startup.' % name)
+    return block
+
+
+def made(store, name):
+    """The datablock GS_<name>, which these scripts must have made earlier in the run."""
+    block = mine(store, PREFIX + name)
+    if block is None:
+        raise RuntimeError('%s%s has not been built' % (PREFIX, name))
+    return block
+
+
+def fresh(name):
+    """The name for a new object, GS_<name>. Blender quietly numbers a second object of the same name, and
+    the part would leave the file under the wrong one: stop instead."""
+    full = PREFIX + name
+    if bpy.data.objects.get(full) is not None:
+        raise RuntimeError('%s is already in this Blender. Every part is built once, in a clean Blender.' % full)
+    return full
 
 
 def scene():
+    alone()
     s = mine(bpy.data.scenes, SCENE)
     if not s:
         s = own(bpy.data.scenes.new(SCENE))
@@ -56,6 +89,7 @@ def collection(name, parent=None):
 
 def wipe():
     """Remove every datablock these scripts made (the ones own() marked), and nothing else."""
+    alone()
     kinds = ('objects', 'meshes', 'curves', 'materials', 'images', 'cameras', 'lights', 'worlds', 'collections', 'scenes')
     removed = {}
     for kind in kinds:
@@ -68,7 +102,7 @@ def wipe():
 
 def empty(name, coll, location=(0, 0, 0), parent=None):
     """A named point with no shape: where a part sits, and the point it turns about."""
-    ob = own(bpy.data.objects.new(PREFIX + name, None))
+    ob = own(bpy.data.objects.new(fresh(name), None))
     ob.empty_display_size = 0.15
     ob.location = location
     ob.parent = parent
@@ -82,7 +116,7 @@ def put(name, mesh, coll, material=None, parent=None):
     A mesh object never carries a position or a turn of its own: it hangs from an empty that does. The
     packing step rewrites mesh transforms when it shrinks the numbers, so only the empties can be trusted
     to say where a part sits and what it turns about."""
-    ob = own(bpy.data.objects.new(PREFIX + name, mesh))
+    ob = own(bpy.data.objects.new(fresh(name), mesh))
     ob.parent = parent
     coll.objects.link(ob)
     if material:
