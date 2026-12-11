@@ -117,6 +117,10 @@ function make(ctx) {
       [1318.5, 1568, 2093, 2637, 3136, 4186].forEach((f, i) => { const delay = 0.1 + i * 0.07; tone(f, 0.75, { vol: 0.085, delay, attack: 0.002 }); tone(f * 2.76, 0.22, { vol: 0.02, delay, attack: 0.002 }); });
       noise(0.7, { filter: 'highpass', freq: 7500, vol: 0.03, delay: 0.1 });
     },
+    // the brass bell in the works, struck once: lower and longer than the one on the hat
+    bell() { [880, 1320, 2217, 2960].forEach((f, i) => tone(f * rand(0.995, 1.005), 0.9 - i * 0.15, { vol: 0.09 / (i + 1) + 0.01, attack: 0.001 })); noise(0.02, { filter: 'highpass', freq: 4000, vol: 0.08 }); },
+    // a key dragged through paint; speed 0..1. Called over and over while a line is scratched.
+    scrape(speed = 0.5) { noise(0.045, { filter: 'highpass', freq: rand(5200, 6800), q: 0.8, vol: 0.1 + 0.14 * speed, attack: 0.008 }); },
     // the bell on the Santa hat
     jingle() { for (const delay of [0, 0.11, 0.2]) { [2217, 3322, 4434, 5870].forEach((f, i) => tone(f * rand(0.99, 1.01), 0.22, { vol: 0.05 / (i + 1) + 0.01, delay, attack: 0.001 })); noise(0.05, { filter: 'highpass', freq: 6500, vol: 0.06, delay }); } },
   };

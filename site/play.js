@@ -150,7 +150,9 @@ async function loadToy() {
       buzz('tap');
       if (part === 'slot' && token && !busy) return token.go(false);
       if (part === 'return' && cancelTurn) return cancelTurn(); // the return button really does return the token
-      sfx[{ hat: 'jingle', door: 'flap', return: 'spring', lock: 'latch', lamp: 'beep', sticker: 'flick' }[part] || 'click']();
+      // The coin return clicks the way its cap would: the cap is one of the two things everybody shares (egg.js).
+      if (part === 'return') return sfx[{ dome: 'spring', star: 'ting', heart: 'flick', square: 'click', dish: 'knock' }[toy.look().cap] || 'spring']();
+      sfx[{ hat: 'jingle', door: 'flap', lock: 'latch', lamp: 'beep', sticker: 'flick' }[part] || 'click']();
     });
     toy.on('face', () => { buzz('turn'); sfx.swivel(); });
     frame.classList.add('live');
@@ -172,10 +174,10 @@ async function loadToy() {
     if (window.IntersectionObserver) new IntersectionObserver((seen) => hold('away', !seen[seen.length - 1].isIntersecting)).observe(frame);
     document.addEventListener('visibilitychange', () => hold('hidden', document.hidden));
     offerTilt();
-    // The hidden parts (the note board on the back, and how to get a marker) load last and are never needed.
+    // The hidden parts (the door on the back, what is behind it, and how to get its key) load last and are never needed.
     const more = document.createElement('script');
     more.src = '/egg.js';
-    more.onload = () => { try { window.GachaEgg.start({ toy, frame, tray, t, el, sfx, buzz, reduced, isBusy: () => busy, play, solids, bump, flyToSlot, tiltFans, onLang: window.GS.onLang }); } catch {} };
+    more.onload = () => { try { window.GachaEgg.start({ toy, frame, tray, t, el, sfx, buzz, reduced, isBusy: () => busy, play, solids, bump, flyToSlot, tiltFans, onLang: window.GS.onLang, loadWorks: mod.loadWorks }); } catch {} };
     document.head.append(more);
   } catch {
     toy = null;
@@ -463,7 +465,7 @@ function confetti(box) {
 let busy = false;
 // Plays the whole reveal and resolves when the person closes it.
 // viaDrag: they dragged their token over themselves. onOpen: called at the moment the capsule opens.
-// egg: the prize capsule instead of a person's own. It holds a marker, and play resolves with what they chose to do with it.
+// egg: the prize capsule instead of a person's own. It holds a key ring, and play resolves with what they chose to do with it.
 // index: this person's place in the list of names, so it is their own capsule that leaves the pile.
 async function play({ name, wish, color, index = -1, viaDrag, onOpen, egg = false }) {
   if (busy) return;
@@ -660,7 +662,7 @@ function eggCard() {
   let card = $('.egg', stage);
   if (card) card.remove(); // rebuilt each time, so it is always in the current language
   card = el('div', { class: 'slip egg', hidden: true },
-    el('i', { class: 'pen-art' }),
+    el('div', { class: 'ring-art' }, el('i', { class: 'key-art' }), el('i', { class: 'pen-art' })),
     el('p', { class: 'slip-label' }, t('egg.title')),
     el('p', {}, t('egg.body')),
     el('button', { class: 'btn', type: 'button' }, t('egg.go')),
@@ -696,6 +698,9 @@ window.Gacha = {
   nudgeToken() { if (token) token.nudge(); },
   // Where the coin slot and the handle are on the page right now (null until the 3D machine has loaded).
   points: () => (toy ? toy.points() : null),
+  // The back of the machine as it stands: its door, which face is showing, what it wears, and where each thing
+  // a finger can go for is on the page. Tests use it.
+  back: () => (toy ? { state: toy.back.state(), facing: toy.facing(), look: toy.look(), spots: toy.back.spots() } : null),
   // How many pictures of the machine have been drawn so far. Tests use it to prove an idle machine costs nothing.
   frames: () => (toy ? toy.frames() : 0),
 };
