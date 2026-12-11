@@ -97,7 +97,7 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const scratch = await post('198.51.100.20', { action: 'wall', strokes: [line(4, [10, 10, 60, 40, 120, 30])] });
   check('a scratch is taken like any other line', scratch.status === 200 && scratch.data.id && scratch.data.secret && Object.keys(scratch.data).sort().join() === 'id,secret');
   const mixed = await post('198.51.100.20', { action: 'wall', id: scratch.data.id, secret: scratch.data.secret, strokes: [line(4, [5, 5, 9, 9]), line(1, [20, 20, 40, 40])] });
-  check('pen lines and scratches share one note', mixed.status === 200 && mixed.data.id === scratch.data.id && same((await wallOf())[0].s.map((l) => l[0]), ['4', '1']));
+  check('pen lines and scratches share one note', mixed.status === 200 && same(mixed.data, { id: scratch.data.id }) && same((await wallOf())[0].s.map((l) => l[0]), ['4', '1']));
   check('a color that does not exist is refused', (await post('198.51.100.21', { action: 'wall', strokes: [line(5, [10, 10, 60, 40])] })).status === 400);
   const scratches = (n) => Array.from({ length: n }, () => line(4, [0, 0, 255, 255, 0, 255, 255, 0]));
   const tooLong = await post('198.51.100.21', { action: 'wall', strokes: scratches(40) });
@@ -106,7 +106,14 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   check('a note of more than 40 lines is refused, scratches or not', tooMany.status === 400 && tooMany.data.error.code === 'bad_note');
   check('a refused note changes nothing', (await wallOf()).length === 1);
   const rubbed = await post('198.51.100.20', { action: 'wall', id: scratch.data.id, secret: scratch.data.secret, strokes: [] });
-  check('its maker can rub a scratch out', rubbed.status === 200 && rubbed.data.id === null && (await wallOf()).length === 0);
+  check('its maker can rub a scratch out', rubbed.status === 200 && same(rubbed.data, { id: null }) && (await wallOf()).length === 0);
+  // The write the page in production sends, pen colors only, is answered in the same three shapes as ever.
+  const penNew = await post('198.51.100.23', { action: 'wall', strokes: [line(0, [10, 10, 60, 40]), line(3, [1, 1, 9, 9])] });
+  const penEdit = await post('198.51.100.23', { action: 'wall', id: penNew.data.id, secret: penNew.data.secret, strokes: [line(2, [5, 5, 9, 9])] });
+  const penRead = await call('GET', { query: { wall: '1' } });
+  const penGone = await post('198.51.100.23', { action: 'wall', id: penNew.data.id, secret: penNew.data.secret, strokes: [] });
+  check('the old board write answers as before', Object.keys(penNew.data).sort().join() === 'id,secret' && same(penEdit.data, { id: penNew.data.id }) && same(penGone.data, { id: null })
+    && same(penRead.data, { notes: [{ id: penNew.data.id, s: [line(2, [5, 5, 9, 9])] }] }) && (await wallOf()).length === 0);
 
   // 61 scratched notes from 61 networks: the board keeps the newest 60.
   const ids = [];
