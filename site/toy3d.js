@@ -61,7 +61,7 @@ const shape = (name) => { const geo = shapes.get(name); if (!geo) throw new Erro
 // (Pink rather than red, so a capsule never disappears against the red body.)
 const COLORS = ['#F59AB9', '#FAD86F', '#80BDFB', '#80DAAC', '#BD9FF2', '#F9A870'];
 const BODY = 0xef6567; // strawberry red: the hat
-const WHITE = 0xefe8dc; // the body: warm white molded plastic
+const WHITE = 0xe7dece; // the body: warm white molded plastic, a step deeper than it began (0xefe8dc), so it does not fade into the light page
 const WHITE_LO = 0xddd3c4;
 const CORAL = 0xef7068; // the lid and the ring the dial sits in
 const STEEL = 0xc9ccd2;
