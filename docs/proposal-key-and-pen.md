@@ -422,8 +422,12 @@ not fix it either.
 
 **Before any deploy, a preview included.** Previews share storage with the real site, so every build that can
 reach it has to carry the allowance. A build of this branch from before the allowance was added would store
-the look without the allowance's time, and the next visitor would find the allowance full again. Nothing from
-this branch has been deployed, so no such build exists today. Deploy only from the merged commit or later.
+the look without the allowance's time, and the next visitor would find the allowance full again. A build with
+the numbers first built (12 saved up, one back every three hours) is no better beside this one: it believes
+a stored time no more than 36 hours ahead, this one stores times up to 60 hours ahead, and a time it does not
+believe reads as a full allowance. The same holds once for anybody who makes the numbers smaller later: a
+time stored under the larger ones can read as full on the day of the change. Nothing from this branch has been
+deployed, so no such build exists today. Deploy only from the merged commit or later.
 
 **To check on the first deploy.** None of this needs a test change on the real site, and none should be made.
 
