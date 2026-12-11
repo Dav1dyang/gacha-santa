@@ -557,10 +557,10 @@ const LOOK = {
 }; // the first of each list is the default
 const LOOK_GAP = 5e3; // the whole site takes one change every five seconds
 // Every stored change is a write to storage, and the free plan has few of those in a month. So the whole site
-// has an allowance: this many changes saved up, and one back this often. That is at most 12 + 240 = 252 changes
+// has an allowance: this many changes saved up, and one back this often. That is at most 40 + 480 = 520 changes
 // by visitors in any 30 days. The owner's own tools are outside it.
-const LOOK_SAVED = 12;
-const LOOK_BACK = 3 * 3600e3;
+const LOOK_SAVED = 40;
+const LOOK_BACK = 90 * 60e3;
 const LOOK_KEEP = KEEP_DAYS * 864e5; // both go back to the defaults this long after the last change to either
 const LOOK_AHEAD = 10 * 60e3; // a stored time may be this far ahead of this server's clock and still be believed
 const LOOK_FRESH = 24 * 3600; // seconds the network may hand out its copy of the read before asking storage again
@@ -624,9 +624,9 @@ actions.look = async (b, ctx) => {
     if (look[part] === b.value) return { [UNCHANGED]: true, ...lookAnswer(look) };
     // The allowance. Each change taken moves the time it is full again one step later, and a change is taken
     // only while that leaves it no more than a whole allowance away. Asked before the brake: the wait here
-    // is hours, and a page told only to give the machine a minute would come back for nothing.
+    // can be an hour and a half, and a page told only to give the machine a minute would come back for nothing.
     const due = Math.max(look.full, now) + LOOK_BACK;
-    if (due - now > LOOK_SAVED * LOOK_BACK) fail(429, 'machine_resting', 'The machine has been changed a lot lately. Try again in a few hours.');
+    if (due - now > LOOK_SAVED * LOOK_BACK) fail(429, 'machine_resting', 'The machine has been changed a lot lately. Try again in an hour or two.');
     // The brake is the stored time itself, so it holds across every copy of the server. Two requests that reach
     // storage at the same instant are put in order by the conditional write, and the second one meets the brake.
     // A stored time a little ahead of this server's clock only makes the wait that much longer.
