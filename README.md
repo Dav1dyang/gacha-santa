@@ -88,7 +88,7 @@ Which language someone sees first: one named in the address, then one they chose
 
 ```
 api/santa.js          the one serverless function: every action is a POST { action, ... }
-lib/store.js          one private JSON blob per party, with compare-and-swap writes
+lib/store.js          one private JSON blob per party, with compare-and-swap writes, remembered for one poll tick so people watching a party share one storage read
 lib/words.js          friendly party addresses
 site/index.html       page template ({{t:key}} is filled per language at build time)
 site/app.js           party logic: who is in, what state the party is in, what each person can do
