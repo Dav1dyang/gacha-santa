@@ -3,8 +3,8 @@
 #
 #   blender --background --factory-startup --python-exit-code 1 --python tools/blender/look.py -- <folder for the pictures>
 #
-# Like the build, it runs only in a Blender of its own (as above) and stops with a message inside an open
-# Blender or on a saved file.
+# Like the build, it runs only in a Blender of its own (as above), once, and stops with a message inside
+# an open Blender or on a saved file, before it makes a folder or a picture.
 import math
 import os
 import sys
@@ -155,8 +155,8 @@ def uv_sheet(path, mesh, image=None, size=1024):
 
 
 def run(folder):
+    report = build.run()  # first: outside a Blender of its own it stops here, before a folder is made
     os.makedirs(folder, exist_ok=True)
-    report = build.run()
     sc = gs.scene()
     for ob in list(sc.objects):  # the built parts stay in the file; only the posed copies are in the picture
         ob.hide_render = True

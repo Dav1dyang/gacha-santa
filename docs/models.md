@@ -49,12 +49,13 @@ result before wiring it up, `look.py` renders the pictures used for the look che
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/blender/look.py -- /tmp/look
 ```
 
-The scripts run only in a Blender started this way: in the background, with no file open. Inside an open
-Blender, or on a saved file, they stop with a message before they make or remove anything. They find and
-remove their own data by name and by a `gs_made` mark, and neither can prove who made a datablock (a copy
-you make of one of their objects carries the mark along, and an object of yours can sit on one of their
-meshes), so they do not run where your work is. To look at the models in your own Blender, import the raw
-GLB there (File, Import, glTF 2.0): it holds the named parts with their UVs and plain materials.
+The scripts run only in a Blender started this way: in the background, with no file open, and once. Inside
+an open Blender, on a saved file, or in a Blender that already holds anything named `GS_...`, they stop
+with a message before they make anything. They find their own data by name and by a `gs_made` mark, and
+neither can prove who made a datablock (a copy you make of one of their objects carries the mark along), so
+they do not run where your work is, and they never remove or remake a build: every rebuild is a new
+Blender. To look at the models in your own Blender, import the raw GLB there (File, Import, glTF 2.0): it
+holds the named parts with their UVs and plain materials.
 
 The page loads the file next to the 3D code, after the page has painted (`loadToy` in `site/play.js`).
 `loadModels` in `site/toy3d.js` reads it once and keeps each shape by name; `shape('body')` hands one out.
@@ -76,9 +77,10 @@ the ones it can check.
    quarter turn stands it up. Parts that never move are built where they stand on the machine.
 3. **The page places what moves; fixed parts are built in place.** Anything the page moves, hangs from
    another object or sets on the front panel (handle, door, hat, lock, lamp and its seat, coin funnel,
-   button, coin, capsules) is built around its own middle and placed by the numbers in `site/toy3d.js`;
-   `machine.py` repeats them only to pose a render. The parts that never move are built standing where they
-   belong, so that parts sharing a material can be one mesh and one draw: `feet`, `chamber`, `lining`,
+   button, coin, capsules) is built around the point the page holds it by (rule 2) and placed by the
+   numbers in `site/toy3d.js`; `machine.py` repeats them only to pose a render. The parts that never move
+   are built standing where they belong, so that parts sharing a material can be one mesh and one draw:
+   `feet`, `chamber`, `lining`,
    `bin_floor`, `flats`, `trim_cream` and `screws` around the machine's own origin (the middle of the floor
    under it), `body` around the middle of the lower half, and the window shapes around the middle of the
    window. The page gives `body` and the window group one lift each (`BASE + LOW_H / 2` and `WIN_Y`) and

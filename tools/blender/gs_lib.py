@@ -1,6 +1,7 @@
 # Shared helpers for the Gacha Santa models. These scripts run only in a Blender started for the job (in the
-# background, with no file open: see alone()), never inside one somebody is working in. Everything they
-# make is named GS_..., lives in its own scene (GS_Models), carries a mark, and wipe() removes it again.
+# background, with no file open: see alone()), never inside one somebody is working in, and they build
+# once (see begin()): nothing here removes or remakes a build. Everything they make is named GS_..., lives
+# in its own scene (GS_Models) and carries a mark.
 #
 # Axes: Blender is Z up and the site (three.js, glTF) is Y up. The exporter turns Blender (x, y, z) into
 # (x, z, -y), so the front of every model faces Blender -Y and "up" is Blender +Z.
@@ -28,16 +29,28 @@ def srgb(hex_color):
 def alone():
     """Stop unless this Blender was started for the job: in the background, with no saved file open.
 
-    These scripts find, change and remove data by name and by mark, and neither can prove who made a
-    datablock: a copy somebody makes of one of our objects carries our mark along, and their object can sit
-    on our mesh, which would go when the mesh does. So the scripts do not run where anybody's work is."""
+    These scripts find and change data by name and by mark, and neither can prove who made a datablock: a
+    copy somebody makes of one of our objects carries our mark along. So the scripts do not run where
+    anybody's work is."""
     if not bpy.app.background or bpy.data.filepath:
         raise RuntimeError('Run this in a Blender of its own: blender --background --factory-startup --python <script>. '
                            'It does not run inside an open Blender or on a saved file (see docs/models.md).')
 
 
+def begin():
+    """Called once, before the first part is made. Stops if this Blender already holds anything named GS_...
+    or marked as ours, whoever made it: a build happens once, in a Blender started for it. There is no
+    removing and remaking, so these scripts never delete a datablock that was there before they ran."""
+    alone()
+    for kind in ('scenes', 'collections', 'objects', 'meshes', 'curves', 'materials', 'images', 'cameras', 'lights', 'worlds'):
+        for block in getattr(bpy.data, kind):
+            if block.name.startswith(PREFIX) or block.get(MARK):
+                raise RuntimeError('%s is already in this Blender. Build once, in a clean one: '
+                                   'blender --background --factory-startup --python <script>.' % block.name)
+
+
 def own(block):
-    """Mark a datablock as made by these scripts. wipe() removes marked data and nothing else."""
+    """Mark a datablock as made by these scripts, so that mine() can tell it from one that only shares a name."""
     block[MARK] = 1
     return block
 
@@ -85,19 +98,6 @@ def collection(name, parent=None):
         c = own(bpy.data.collections.new(full))
         (parent or scene().collection).children.link(c)
     return c
-
-
-def wipe():
-    """Remove every datablock these scripts made (the ones own() marked), and nothing else."""
-    alone()
-    kinds = ('objects', 'meshes', 'curves', 'materials', 'images', 'cameras', 'lights', 'worlds', 'collections', 'scenes')
-    removed = {}
-    for kind in kinds:
-        store = getattr(bpy.data, kind)
-        for block in [b for b in store if b.get(MARK)]:
-            store.remove(block)
-            removed[kind] = removed.get(kind, 0) + 1
-    return removed
 
 
 def empty(name, coll, location=(0, 0, 0), parent=None):
