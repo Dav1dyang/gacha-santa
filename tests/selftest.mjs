@@ -4,9 +4,12 @@ process.env.SANTA_MEM = '1';
 process.env.SELFTEST_KEY = 'local';
 const { default: handler } = await import('../api/santa.js');
 
-function call(method, { query = {}, body = {}, ip = '203.0.113.9' } = {}) {
+// A request is given either as the words in its address (query) or as the address itself (url). With a url it
+// looks as it does on the server and in dev.mjs: the address as it was sent, and the words read out of it.
+function call(method, { query = {}, url = '', body = {}, ip = '203.0.113.9', headers = {} } = {}) {
   return new Promise((resolve) => {
-    const req = { method, query, body, headers: { host: 'localhost', 'x-real-ip': ip } };
+    const req = { method, query, body, headers: { host: 'localhost', 'x-real-ip': ip, ...headers } };
+    if (url) Object.assign(req, { url, query: Object.fromEntries(new URL(url, 'http://localhost').searchParams) });
     const res = {
       code: 200,
       headers: {},
@@ -117,9 +120,9 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
 
   // 61 scratched notes from 61 networks: the board keeps the newest 60.
   const ids = [];
-  for (let i = 0; i < 61; i++) ids.push((await post(`198.51.101.${i}`, { action: 'wall', strokes: [line(4, [i, i, 90, 90])] })).data.id);
+  for (let i = 0; i < 61; i++) { const r = await post(`198.51.101.${i}`, { action: 'wall', strokes: [line(4, [i, i, 90, 90])] }); if (r.status === 200 && r.data.id) ids.push(r.data.id); }
   const full = await wallOf();
-  check('the board still keeps 60 notes and the oldest gives way', full.length === 60 && !full.some((n) => n.id === ids[0]) && full[0].id === ids[1] && full[59].id === ids[60]);
+  check('the board still keeps 60 notes and the oldest gives way', ids.length === 61 && new Set(ids).size === 61 && full.length === 60 && !full.some((n) => n.id === ids[0]) && full[0].id === ids[1] && full[59].id === ids[60]);
 
   // The same notes under the names a page built for the door will use.
   const oldRead = await call('GET', { query: { wall: '1' } });
@@ -143,25 +146,42 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const { readGame, writeGame } = await import('../lib/store.js');
   const stored = async () => (await readGame('_wall')).data;
-  // The brake, the limit per network and the 60 day rule are all about waiting, so this part steps the clock by hand.
+  const tag = async () => (await readGame('_wall')).etag; // changes with every write of the board, whatever was written
+  // How many times storage was asked for the board while fn ran. (In memory the store is a Map, and the board is its '_wall'.)
+  const touches = async (fn) => {
+    const get = Map.prototype.get;
+    let n = 0;
+    Map.prototype.get = function (key) { if (key === '_wall') n++; return get.call(this, key); };
+    try { await fn(); } finally { Map.prototype.get = get; }
+    return n;
+  };
+  // The brake, the limit per network and the 60 day rule are all about waiting, so this part runs on a clock that
+  // moves only when it is told to. It starts two years back and never catches up with the real one, so nothing
+  // it leaves behind (a count against a network, the time on a note) looks recent to whatever runs after it.
   const realNow = Date.now;
-  let ahead = 0;
-  Date.now = () => realNow() + ahead;
-  const later = (ms) => { ahead += ms; };
+  let clock = realNow() - 730 * 864e5;
+  Date.now = () => clock;
+  const later = (ms) => { clock += ms; };
   const SEC = 1e3, MIN = 60e3, HOUR = 36e5, DAY = 864e5;
   const LAMPS = ['off', 'amber', 'pink', 'periwinkle', 'butter'];
   const CAPS = ['dome', 'star', 'heart', 'square', 'dish'];
   const LOOK_CACHE = 'public, max-age=0, s-maxage=43200, stale-while-revalidate=600';
   const set = (ip, part, value) => call('POST', { ip, body: { action: 'look', part, value } });
-  const look = () => call('GET', { query: { look: '1' } });
+  const look = () => call('GET', { url: '/api/santa?look=1' });
   const lookNow = async () => (await look()).data;
 
   const first = await look();
   check('the machine starts with its lamp off and a dome cap', first.status === 200 && same(first.data, { lamp: 'off', cap: 'dome' }));
   check('the network keeps the look for hours and the browser does not keep it', first.headers['cache-control'] === LOOK_CACHE);
-  const odd = await call('GET', { query: { look: '1', x: '7' } });
-  check('only the exact address is answered, so storage cannot be read at will', odd.status === 400 && odd.headers['cache-control'] === 'no-store'
-    && (await call('GET', { query: { look: '2' } })).status === 400 && (await call('GET', { query: { look: ['1', '1'] } })).status === 400);
+  check('one read of the look is one read of storage', (await touches(look)) === 1);
+  const odd = await call('GET', { url: '/api/santa?look=1&x=7' });
+  let oddOnes = odd.status === 400 && odd.data.error.code === 'bad_request' && odd.headers['cache-control'] === 'no-store';
+  const untouched = await touches(async () => {
+    for (const ask of [{ url: '/api/santa?look=1&x=7' }, { url: '/api/santa?look=2' }, { url: '/api/santa?look=' }, { url: '/api/santa?look' }, { query: { look: ['1', '1'] } }]) {
+      oddOnes = oddOnes && (await call('GET', ask)).status === 400;
+    }
+  });
+  check('an address with more or other words in it is refused, and storage is not read for it', oddOnes && untouched === 0);
 
   // The allowed values, and nothing else.
   let all = true;
@@ -198,10 +218,10 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const won = pair.find((r) => r.status === 200);
   check('two at the same instant: one is taken, the other is told to wait', pair.map((r) => r.status).sort().join() === '200,429' && pair.find((r) => r.status === 429).data.error.code === 'machine_busy' && (await lookNow()).lamp === won.data.lamp);
   later(6 * SEC);
-  const stamp = (await stored()).look.at;
+  const unwritten = await tag();
   later(6 * SEC);
   const again = await set('198.51.104.6', 'lamp', won.data.lamp);
-  check('choosing what is already there is fine and writes nothing', again.status === 200 && same(again.data, won.data) && (await stored()).look.at === stamp);
+  check('choosing what is already there is fine and writes nothing', again.status === 200 && same(again.data, won.data) && (await tag()) === unwritten);
 
   // About 10 changes in 10 minutes for one network.
   let taken = 0;
@@ -221,10 +241,12 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const open = await lookNow();
   process.env.WALL_OFF = '1';
   later(6 * SEC);
-  const shut = await look();
+  let shut = null;
+  let shutSet = null;
+  const whileShut = await touches(async () => { shut = await look(); shutSet = await set('198.51.106.1', 'lamp', 'pink'); });
   check('with the board closed the look reads as the defaults', same(shut.data, { lamp: 'off', cap: 'dome', off: true }) && shut.headers['cache-control'] === LOOK_CACHE);
-  const shutSet = await set('198.51.106.1', 'lamp', 'pink');
   check('and nothing can be changed', shutSet.status === 403 && shutSet.data.error.code === 'wall_off');
+  check('and storage is left alone', whileShut === 0);
   delete process.env.WALL_OFF;
   check('it is as it was when the board opens again', same(await lookNow(), open));
 
