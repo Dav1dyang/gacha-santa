@@ -223,6 +223,23 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const again = await set('198.51.104.6', 'lamp', won.data.lamp);
   check('choosing what is already there is fine and writes nothing', again.status === 200 && same(again.data, won.data) && (await tag()) === unwritten);
 
+  // A new note and a change to the look reach storage in the same instant. Whichever is second has to try
+  // again, and the note still counts once against its network: a fourth note in ten minutes is taken, whichever
+  // of the two got there first.
+  let raced = true;
+  for (const [n, noteFirst] of [true, false].entries()) {
+    const ip = `198.51.110.${n}`;
+    const note = () => call('POST', { ip, body: { action: 'door', strokes: [line(4, [n, n, 70, 70])] } });
+    const turn = () => set(`198.51.110.${10 + n}`, 'cap', CAPS[1 + n]);
+    for (let i = 0; i < 3; i++) raced = raced && (await note()).status === 200;
+    later(6 * SEC);
+    const both = await Promise.all(noteFirst ? [note(), turn()] : [turn(), note()]);
+    raced = raced && both.every((r) => r.status === 200) && (await lookNow()).cap === CAPS[1 + n];
+  }
+  check('a note that had to try again behind a change to the look is counted once', raced && (await stored()).notes.length === 8);
+  check('and a fifth is still one too many', (await call('POST', { ip: '198.51.110.1', body: { action: 'door', strokes: [line(4, [9, 9, 70, 70])] } })).status === 429);
+  await call('POST', { body: { action: 'wall-clean', key: 'local-wall' } });
+
   // About 10 changes in 10 minutes for one network.
   let taken = 0;
   let over = null;

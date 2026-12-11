@@ -509,6 +509,7 @@ actions.wall = async (b, ctx) => {
   const lines = cleanLines(b.strokes);
   const id = typeof b.id === 'string' ? b.id.slice(0, 16) : '';
   const secret = typeof b.secret === 'string' ? b.secret.slice(0, 64) : '';
+  let counted = false;
   return changeWall((wall) => {
     const at = id && secret ? wall.notes.findIndex((n) => n.id === id && n.k === sha(secret)) : -1;
     if (at >= 0) {
@@ -516,7 +517,10 @@ actions.wall = async (b, ctx) => {
       return lines.length ? { id } : { id: null };
     }
     if (!lines.length) return { id: null };
-    slowDown(ctx, 'wall-new', 4, 10);
+    // This runs again when somebody else's change reached storage first (another note, or a change to the
+    // machine's look). One request is one new note, so it counts against the network once.
+    if (!counted) slowDown(ctx, 'wall-new', 4, 10);
+    counted = true;
     const fresh = { id: slug(8), k: '', at: Date.now(), s: lines };
     const key = newToken();
     fresh.k = sha(key);
