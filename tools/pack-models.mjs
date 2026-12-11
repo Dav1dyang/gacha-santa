@@ -114,8 +114,9 @@ json.meshes.forEach((mesh, m) => {
   const padded = new Int16Array(count * 4);
   for (let i = 0; i < count; i++) padded.set(p16.subarray(i * 3, i * 3 + 3), i * 4);
   const before = views.reduce((a, v) => a + v.byteLength, 0);
+  // min and max are given as the stored whole numbers: a reader applies "normalized" to them as well
   prim.attributes = {
-    POSITION: store(padded, 'VEC3', 5122, true, 34962, { count, min: pMin.map((v) => v / 32767), max: pMax.map((v) => v / 32767) }),
+    POSITION: store(padded, 'VEC3', 5122, true, 34962, { count, min: pMin, max: pMax }),
     NORMAL: store(Int8Array.from(N), 'VEC3', 5120, true, 34962, { count }),
     ...(uv ? { TEXCOORD_0: store(Uint16Array.from(T), 'VEC2', 5123, true, 34962) } : {}),
     ...(col ? { COLOR_0: store(Uint16Array.from(C), 'VEC4', 5123, true, 34962) } : {}),
