@@ -99,6 +99,15 @@ function forget(id) {
   const all = notes();
   if (id in all) { delete all[id]; store.set('gs:list', all); }
 }
+// Whether this browser's saved key for the open party is the one this page is using. After someone opens another
+// personal link in another tab it is not, and then this page must not touch what is saved: not remove it, and not
+// write its own progress over the other person's on the home page.
+const keyIsMine = () => sameKey(store.get('gs:' + S.p), S.creds);
+// Letting go of a key (the server refused it, or its owner left the party) only removes it if it is still the saved one.
+function forgetMine() {
+  if (keyIsMine() || !store.get('gs:' + S.p)) forget(S.p);
+  S.creds = null;
+}
 // How far along a party is for this person: names not drawn yet, a capsule waiting, or a capsule opened.
 const stage = (d) => (d.party.status !== 'drawn' ? 'open' : d.me.opened ? 'done' : 'ready');
 // A waiting capsule comes first, then whichever party was open here most recently.
@@ -239,13 +248,8 @@ function region(id, sig, fn, force) {
 function apply(data, force) {
   S.data = data;
   S.missing = false;
-  if (data.authFailed) {
-    // Only the key that was just refused is thrown away. A different one in storage came from another tab.
-    const kept = store.get('gs:' + S.p);
-    if (!kept || !S.creds || sameKey(kept, S.creds)) forget(S.p);
-    S.creds = null;
-  }
-  else if (data.me) jot(S.p, { title: data.party.title, at: Math.max(OPENED, (notes()[S.p] || {}).at || 0), s: stage(data) });
+  if (data.authFailed) forgetMine();
+  else if (data.me && keyIsMine()) jot(S.p, { title: data.party.title, at: Math.max(OPENED, (notes()[S.p] || {}).at || 0), s: stage(data) });
   render(force);
 }
 function render(force) {
@@ -488,8 +492,7 @@ function renderMain(el, m) {
       d.me.owner ? null : confirmButton(t('leave'), t('leave.ask'), t('leave.yes'), async () => {
         await run(null, null, async () => {
           const out = await api('leave');
-          S.creds = null;
-          forget(S.p);
+          forgetMine();
           apply(out, true);
           buzz('gone');
         });

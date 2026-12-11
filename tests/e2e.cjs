@@ -375,6 +375,14 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
     (await ana.textContent('#roster .tag.me')).includes('Ana') && (await ana.textContent('#main .who')).trim() === anaWho && (await ana.isVisible('#host')),
     `${await ana.textContent('#roster .tag.me')} | ${await ana.textContent('#main .who')}`);
   await linked.close();
+  // while it stays, it does not write over what the browser now holds for the other person
+  await ana.evaluate((id) => { const all = JSON.parse(localStorage.getItem('gs:list') || '{}'); delete all[id]; localStorage.setItem('gs:list', JSON.stringify(all)); }, anaParty);
+  const answered = ana.waitForResponse((r) => r.url().includes('/api/santa') && r.request().method() === 'POST', { timeout: 20000 });
+  await ana.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await answered;
+  await ana.waitForTimeout(400);
+  const untouched = await ana.evaluate((id) => [id in JSON.parse(localStorage.getItem('gs:list') || '{}'), JSON.parse(localStorage.getItem('gs:' + id)).pid], anaParty);
+  check('and it leaves alone what the browser now remembers for the other person', untouched[0] === false && untouched[1] === bens.pid, JSON.stringify(untouched));
   // a link that does not work: the browser lets go of the key it was given, and the page shows nobody
   await ana.evaluate(([id, v]) => localStorage.setItem('gs:' + id, v), [anaParty, anaOwn]);
   linked = await openLink('pzzzz.nope');
