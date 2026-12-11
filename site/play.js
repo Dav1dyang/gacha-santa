@@ -118,6 +118,7 @@ let token = null; // the token button currently on the page, if any
 let makeLoose = null; // builds the capsule that rolls loose over the page (made on first use)
 let loose = null;
 let releaseHolds = () => {}; // lets the machine draw again no matter what was holding it still
+let noHolds = false; // the machine is on its way round to take a token: it is not held still, even off screen
 let cancelTurn = null; // set while a token is in and the handle has not been turned: calling it hands the token back
 const labels = () => ({ sign: t('machine.plate'), price: t('machine.price'), rule: t('machine.rule') });
 const describe = () => { const n = Math.max(0, shown - away.length); canvas.setAttribute('aria-label', n ? t('machine.count', { n }) : t('machine.label')); };
@@ -150,14 +151,16 @@ async function loadToy() {
       buzz('tap');
       if (part === 'slot' && token && !busy) return token.go(false);
       if (part === 'return' && cancelTurn) return cancelTurn(); // the return button really does return the token
-      sfx[{ hat: 'jingle', door: 'flap', return: 'spring', lock: 'latch', lamp: 'beep', sticker: 'flick' }[part] || 'click']();
+      // The coin return clicks the way its cap would: the cap is one of the two things everybody shares (egg.js).
+      if (part === 'return') return sfx[{ dome: 'spring', star: 'ting', heart: 'flick', square: 'click', dish: 'knock' }[toy.look().cap] || 'spring']();
+      sfx[{ hat: 'jingle', door: 'flap', lock: 'latch', lamp: 'beep', sticker: 'flick', card: 'whoosh' }[part] || 'click']();
     });
     toy.on('face', () => { buzz('turn'); sfx.swivel(); });
     frame.classList.add('live');
     // Drawing 3D competes with everything else a phone is doing. The machine holds still while someone types,
     // while the page is scrolling, and whenever it is off screen or the tab is in the background.
     const holds = new Set();
-    const hold = (why, on) => { if (on && !busy) holds.add(why); else holds.delete(why); toy.setPaused(holds.size > 0); };
+    const hold = (why, on) => { if (on && !busy && !noHolds) holds.add(why); else holds.delete(why); toy.setPaused(holds.size > 0); };
     releaseHolds = () => { holds.clear(); toy.setPaused(false); };
     const typing = (e) => e.target && e.target.tagName === 'INPUT' && !e.target.readOnly;
     document.addEventListener('focusin', (e) => { if (typing(e)) hold('typing', true); });
@@ -172,10 +175,10 @@ async function loadToy() {
     if (window.IntersectionObserver) new IntersectionObserver((seen) => hold('away', !seen[seen.length - 1].isIntersecting)).observe(frame);
     document.addEventListener('visibilitychange', () => hold('hidden', document.hidden));
     offerTilt();
-    // The hidden parts (the note board on the back, and how to get a marker) load last and are never needed.
+    // The hidden parts (the door on the back, what is behind it, and how to get its key) load last and are never needed.
     const more = document.createElement('script');
     more.src = '/egg.js';
-    more.onload = () => { try { window.GachaEgg.start({ toy, frame, tray, t, el, sfx, buzz, reduced, isBusy: () => busy, play, solids, bump, flyToSlot, tiltFans, onLang: window.GS.onLang }); } catch {} };
+    more.onload = () => { try { window.GachaEgg.start({ toy, frame, tray, t, el, sfx, buzz, reduced, isBusy: () => busy, play, solids, bump, flyToSlot, tiltFans, onLang: window.GS.onLang, loadWorks: mod.loadWorks }); } catch {} };
     document.head.append(more);
   } catch {
     toy = null;
@@ -396,7 +399,15 @@ function makeToken(text, label, onInsert) {
   return btn;
 }
 async function flyToSlot(btn) {
-  if (toy && toy.facing() === 'back') await toy.face('front'); // the slot is on the front
+  // The slot is on the front. Turning to it can mean closing the door on the back first, and a machine that is
+  // off screen holds still: so it is let go, and brought into view, before anything waits for it to move.
+  if (toy && toy.facing() === 'back') {
+    noHolds = true; // scrolled away again while it turns, it still turns: the token is already spent
+    releaseHolds();
+    const r = frame.getBoundingClientRect();
+    if (r.bottom < 60 || r.top > innerHeight - 60) frame.scrollIntoView({ block: 'center' });
+    try { await toy.face('front'); } finally { noHolds = false; }
+  }
   if (reduced || !toy) { btn.style.visibility = 'hidden'; return; }
   sfx.whoosh();
   let slot = toy.slotPoint();
@@ -463,7 +474,7 @@ function confetti(box) {
 let busy = false;
 // Plays the whole reveal and resolves when the person closes it.
 // viaDrag: they dragged their token over themselves. onOpen: called at the moment the capsule opens.
-// egg: the prize capsule instead of a person's own. It holds a marker, and play resolves with what they chose to do with it.
+// egg: the prize capsule instead of a person's own. It holds a key ring, and play resolves with what they chose to do with it.
 // index: this person's place in the list of names, so it is their own capsule that leaves the pile.
 async function play({ name, wish, color, index = -1, viaDrag, onOpen, egg = false }) {
   if (busy) return;
@@ -632,6 +643,7 @@ async function play({ name, wish, color, index = -1, viaDrag, onOpen, egg = fals
     if (live() && !skipped) await ball.open(); else { cap.classList.add('open'); await wait(skipped ? 0 : 380); }
     if (ball) { ball.hide(); cap.hidden = true; }
   } else {
+    if (toy) await toy.face('front'); // with reduced motion too, a door left open on the back is closed before the card shows
     stage.hidden = false;
   }
   // The capsule is open.
@@ -660,7 +672,7 @@ function eggCard() {
   let card = $('.egg', stage);
   if (card) card.remove(); // rebuilt each time, so it is always in the current language
   card = el('div', { class: 'slip egg', hidden: true },
-    el('i', { class: 'pen-art' }),
+    el('div', { class: 'ring-art' }, el('i', { class: 'key-art' }), el('i', { class: 'pen-art' })),
     el('p', { class: 'slip-label' }, t('egg.title')),
     el('p', {}, t('egg.body')),
     el('button', { class: 'btn', type: 'button' }, t('egg.go')),
@@ -696,6 +708,9 @@ window.Gacha = {
   nudgeToken() { if (token) token.nudge(); },
   // Where the coin slot and the handle are on the page right now (null until the 3D machine has loaded).
   points: () => (toy ? toy.points() : null),
+  // The back of the machine as it stands: its door, which face is showing, what it wears, and where each thing
+  // a finger can go for is on the page. Tests use it.
+  back: () => (toy ? { state: toy.back.state(), facing: toy.facing(), look: toy.look(), card: toy.card(), spots: toy.back.spots() } : null),
   // How many pictures of the machine have been drawn so far. Tests use it to prove an idle machine costs nothing.
   frames: () => (toy ? toy.frames() : 0),
 };

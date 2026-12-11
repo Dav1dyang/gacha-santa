@@ -1,8 +1,10 @@
 # The 3D models
 
 The capsule machine, its moving parts and the capsules are modelled in Blender and reach the page as one
-small file, `site/assets/models.glb` (served as `/models.glb`). This page says how that file is made, what
-a model has to look like to fit in it, and how to add another one.
+small file, `site/assets/models.glb` (served as `/models.glb`). What is behind the service door on the
+machine's back comes in a second, smaller file, `site/assets/works.glb` (served as `/works.glb`), which
+nobody is sent until a door is about to open. This page says how the files are made, what a model has to
+look like to fit in them, and how to add another one.
 
 Only the solid shapes come from Blender. Colors, the printed faces, labels, stickers, shadows and every
 movement are still made in `site/toy3d.js`, so wording and palette can change without opening Blender.
@@ -26,23 +28,27 @@ Both sheets were made on 2026-12-10 for the look check that went with the change
 tools/blender/gs_lib.py     small helpers: turned shapes, plates, tubes, UVs, the export
 tools/blender/capsule.py    the capsule (two sizes), the rolled paper and the marker
 tools/blender/machine.py    the machine and everything on it
-tools/blender/build.py      builds them all and writes one raw GLB
+tools/blender/works.py      what is behind the service door: the bay, the sockets, the gears, the key
+tools/blender/build.py      builds them all and writes two raw GLBs: the machine, and the works
 tools/blender/look.py       renders the look check pictures (beauty, wireframe, UV sheets)
 tools/pack-models.mjs       shrinks the raw GLB for phones and checks it obeys the rules below
-site/assets/models.glb      the packed file, committed, copied to public/ by the build
+site/assets/models.glb      the packed machine, committed, copied to public/ by the build
+site/assets/works.glb       the packed works, the same
 ```
 
 To rebuild after changing a script (Blender 5.3 or later; nothing is opened, nothing in your own files is touched):
 
 ```
-/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/blender/build.py -- /tmp/models.raw.glb
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/blender/build.py -- /tmp/models.raw.glb /tmp/works.raw.glb
 node tools/pack-models.mjs /tmp/models.raw.glb site/assets/models.glb
+node tools/pack-models.mjs /tmp/works.raw.glb site/assets/works.glb
 npm test
 ```
 
 `build.py` prints a line per part (triangles, n-gons, UV layers). `npm test` then runs the page's own
-reader on the file, checks that it holds exactly the shapes the page lists, that it is still inside its
-budget, and that the page and `machine.py` still agree on the machine's measurements. To look at the
+reader on both files, checks that each holds exactly the shapes the page lists for it, that each is still
+inside its budget, and that the page and the scripts still agree on the machine's measurements and on
+where every part behind the door rests (`PLACES`, one table in `site/toy3d.js` and one in `works.py`). To look at the
 result before wiring it up, `look.py` renders the pictures used for the look check:
 
 ```
@@ -63,6 +69,11 @@ The page loads the file next to the 3D code, after the page has painted (`loadTo
 The page lists every shape it draws (`SHAPES`), and `loadModels` refuses a file that lacks any of them. If
 the file cannot be fetched, cannot be read or is refused, the still poster simply stays and the page works
 from its buttons, the same as on a device without WebGL 2 (which fetches neither the code nor the models).
+
+The second file is fetched by `site/egg.js`, and only for somebody with a key: when the key is found, or
+when a key holder asks for the back to be opened. `loadWorks` in `site/toy3d.js` reads it against its own
+list (`WORKS`) and fits the bay behind the door. A visitor without a key never downloads it. If it cannot
+be fetched or is refused, the door rattles and stays shut, and a message says it is stuck.
 
 ## What a model must be
 
@@ -115,37 +126,63 @@ the ones it can check.
 
 ## The parts
 
-Triangles as built on 2026-12-10. "Hangs from" is the page object the shape is added to.
+Triangles as built on 2026-12-11. "Hangs from" is the page object the shape is added to.
 
 | Shape | What it is | Triangles | Hangs from | Moves |
 |---|---|---|---|---|
-| `body` | lower half, a rounded box | 588 | machine | no |
-| `feet` | four pegs with rounded toes | 432 | machine | no |
-| `chamber` | upper walls (a U from above, closed underneath) and the flat cap | 486 | machine | no |
+| `body` | lower half, a rounded box with a seam down the front | 748 | machine | no |
+| `feet` | four pegs with rounded toes | 504 | machine | no |
+| `chamber` | upper walls (a U from above, closed underneath) | 246 | machine | no |
 | `lining` | pale inside of the chamber | 6 | machine | no |
 | `bin_floor` | floor of the chamber with the dish the capsules leave by | 240 | machine | no |
-| `flats` | air holes, vent slots, dark insides of the door and handle recess | 168 | machine | no |
-| `trim_cream` | note board backing, coin unit pill, rings round door and handle | 1,726 | machine | no |
-| `screws` | four screw heads on the note board | 280 | machine | no |
+| `flats` | air holes, vent slots, dark insides of the door and handle recess | 197 | machine | no |
+| `trim_cream` | coin unit pill, lip and scoop tray of the exit, the arrows on the dial's ring | 1,106 | machine | no |
+| `trim_coral` | the lid, and the wide ring the dial sits in | 1,180 | machine | no |
+| `clear_trim` | the rail the display card hangs from, the cover over the price slip | 246 | machine | no |
+| `card_paper`, `slip_paper` | the display card inside the glass, the price slip on the coin unit | 120, 40 | machine | the page paints them; a tap slides the card out and the next of three in |
+| `screws` | pan-head screws on the side and front, and the service door's two hinges | 636 | machine | no |
 | `shell_glass` | clear window: bowed front and two flat sides | 144 | window | no |
 | `shell_cheek` | the far side of the window, drawn solid | 48 | window | swaps sides when the machine turns |
 | `shell_beads` | bright molded edges of the window | 928 | window | no |
 | `hat_cone`, `hat_trim` | the hat, and its brim and bobble | 644, 864 | hat | wobbles when tapped |
-| `lock`, `lock_keyhole` | lock button on the cap | 168, 17 | machine | turns when tapped |
-| `lamp_seat`, `lamp` | the little light on the coin unit | 140, 144 | machine | lights up |
+| `lock`, `lock_keyhole` | lock barrel: one on the cap, and the same shape again as the keyhole of the service door | 168, 17 | machine, service door | turns when tapped |
+| `lamp_seat`, `lamp` | the little light on the coin unit | 140, 144 | machine | lights up; rests at the color of the socket its wire is in |
 | `funnel` | lips round the coin slot, sloping in to the slit | 288 | machine | breathes while waiting for a token |
-| `return_btn` | mint button | 192 | machine | presses in |
-| `door_flap`, `door_pull` | clear dome over the door, and its pull | 364, 120 | door hinge | swings open |
-| `dial_knob`, `dial_grip` | handle: knob with cap, and the bar | 786, 224 | handle | turns |
+| `return_btn` | the coin return's plain cap, a dome | 192 | machine | presses in |
+| `cap_star`, `cap_heart`, `cap_square`, `cap_dish` | the four other caps the coin return can wear | 140, 126, 112, 154 | machine (the one worn), bay (all five) | the worn one presses in |
+| `service_door`, `service_trim` | the door on the back, and the two steel straps that carry it | 238, 136 | door hinge line | swings right round and lies open |
+| `service_paper` | the sheet of paper inside the door, where notes go | 2 | service door | the page paints it |
+| `door_flap`, `door_pull` | clear flap over the exit, and its finger lip | 119, 32 | door hinge | swings open |
+| `dial_knob`, `dial_grip` | handle: knob with cap, and the bar | 660, 300 | handle | turns |
 | `dial_glow` | ring of light round the handle | 480 | machine | fades in and out |
 | `coin` | token: disc, rims and a star on each face | 620 | coin | flies into the slot |
 | `capsule_base`, `capsule_lid`, `capsule_roll` | capsule in the window | 624, 360, 250 | capsule | physics |
 | `capsule_hero_base`, `capsule_hero_lid`, `capsule_hero_roll` | the capsule that leaves and opens | 2,400, 1,392, 854 | capsule | physics, opens |
-| `capsule_pen` | the marker in the prize capsule | 672 | capsule | with its capsule |
+| `capsule_pen` | the marker: in the prize capsule, and again hanging from the key's ring | 672 | capsule, key ring | with what carries it |
 
-Still made on the page, on purpose: every flat picture (display card, stickers, name plate, side lettering,
-the note board, the arrows on the handle, the price tag), the soft shadows under things, and the long
-reflections on the window. They are a rectangle with a painted canvas each; a model would add nothing.
+Behind the service door (`works.glb`). Everything hangs from the bay, a group set into the back of the body,
+except the latch and the key, which are on the door.
+
+| Shape | What it is | Triangles | Moves |
+|---|---|---|---|
+| `bay_liner` | the box the works sit in: back wall, four sides, soft front edge | 140 | no |
+| `bay_fittings` | everything in the bay that stays put: the cap rack, the switch, the lamp's holder, shelves, the coin chute, the bell's bracket, the screw's dish, the ring the lamp's wire leaves by | 1,530 | no |
+| `bay_bulb` | the work light in the top corner | 84 | no (it glows) |
+| `socket` | one socket, used five times in a row, each its own color | 118 | lights when the plug is in it |
+| `plug` | the plug on the end of the lamp's wire | 192 | carried by a finger from socket to socket |
+| `switch_plug` | the peg on the switch that a cap sits on | 48 | no |
+| `gear_big`, `gear_mid`, `gear_small` | the gear train on the handle's shaft | 240, 120, 96 | turn with the handle on the front, and turn it |
+| `pawl` | the catch that rides the big gear | 110 | rides up each tooth and drops |
+| `bell` | a brass bell | 300 | swings and rings when tapped |
+| `loose_screw` | a screw nobody put back, lying in its dish | 120 | slides to whichever side the phone leans |
+| `latch` | the bar behind the lock | 98 | turns with the key |
+| `key`, `key_ring` | the brass key, and the ring the marker hangs from | 316, 180 | slides into the lock, turns a quarter |
+
+Still made on the page, on purpose: every flat picture (what is printed on the display card and the price
+slip, the stickers, the name plate, the side lettering, the notes on the paper inside the door, the small
+picture in the bay of the cap the front is wearing), the soft shadows under things, the long reflections on
+the window, and the lamp's wire, which is a tube the page lays along a curve from the plug to the ring in the
+bay's wall, so that it follows the plug when a finger carries it. No text and no picture is in either file.
 
 ## Budget
 
@@ -153,11 +190,16 @@ Stated before the machine was built, checked by `npm test`:
 
 | | Limit | Now |
 |---|---|---|
-| Machine, all parts | 12,000 triangles | 10,097 (it was about 45,400 as code) |
+| Machine, all parts | 12,000 triangles | 11,965 (it was about 45,400 as code) |
 | Capsule in the window | 1,300 triangles, 3 draws | 1,234 |
 | Capsule that leaves and opens | 5,000 triangles | 4,646 |
 | Marker | 700 triangles | 672 |
-| `models.glb` as sent (brotli) | 150 KB | 94 KB (322 KB on disk) |
+| `models.glb` as sent (brotli) | 150 KB | 107 KB |
+| The works, all parts | 5,000 triangles | 3,692 |
+| `works.glb` as sent (brotli) | 45 KB | 30 KB (130 KB on disk) |
+
+The machine has 35 triangles to spare, so anything new on the front or the outside has to be painted, or
+paid for by simplifying something else. The works have room.
 
 How the file stays small: positions and UVs are stored as 16 bit whole numbers and normals as 8 bit
 (`KHR_mesh_quantization`, which three.js reads with no decoder), identical corners are merged, and the
@@ -176,4 +218,6 @@ nothing can tell (flat faces are a few large quads, hidden backs are left off).
 4. On the page: add its name to `SHAPES`, then `part('my_part', material)` and `add(...)` with the same
    numbers. Keep the movement code in `site/toy3d.js`.
 5. Give it a line in the table above and, if it is big, a line in the budget check in `tests/selftest.mjs`.
+   A part behind the service door goes in `works.py` instead, its name in `WORKS`, and where it rests in
+   `PLACES`, which is written once in `works.py` and once in `site/toy3d.js`.
 6. Re-render the still pictures if the machine's look changed: `node tools/render-assets.cjs`.

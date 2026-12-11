@@ -434,15 +434,43 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   check('the machine holds still while the page scrolls', moving > 10 && scrolling <= 3, `${moving} frames when still, ${scrolling} while scrolling`);
   await ana.waitForTimeout(400);
 
-  // ---------- the hidden part: three hard shakes, a stray token, a marker, a note on the back ----------
+  // ---------- the hidden part: a stray token, a key, a door on the back, and what is behind it ----------
+  const backOf = (page) => page.evaluate(() => window.Gacha.back());
+  const toastOf = (page) => page.evaluate(() => (document.querySelector('.toast') || {}).textContent || '');
+  const said = (page, words) => page.waitForFunction((w) => (document.querySelector('.toast') || {}).textContent === w, words, { timeout: 15000 }).then(() => true, () => false);
+  const doorIs = (page, state, facing) => page.waitForFunction(([s, f]) => { const b = window.Gacha.back(); return b && b.state === s && (!f || b.facing === f); }, [state, facing], { timeout: 30000 }).then(() => true, () => false);
+  const tapSpot = async (page, name) => { const at = (await backOf(page)).spots[name]; await page.mouse.click(at.x, at.y); };
+  // Everything a page asks the server for, and whether it sent a login with it.
+  const watch = (page) => { const list = []; page.on('request', (r) => list.push({ url: r.url().replace(base, ''), method: r.method(), login: 'authorization' in r.headers(), body: r.postData() })); return list; };
   const finderCtx = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await finderCtx.addInitScript(() => { if (window.DeviceMotionEvent) window.DeviceMotionEvent.requestPermission = async () => 'granted'; });
   const finder = await finderCtx.newPage();
   pages.push(['Finder', finder]);
   finder.on('pageerror', (e) => problems.push(`Finder: ${e.message}`));
   finder.on('console', (m) => { if (m.type() === 'error' && !/status of 4\d\d/.test(m.text())) problems.push(`Finder: ${m.text()}`); });
+  const asked = watch(finder);
+  const sent = () => asked.filter((r) => r.method === 'POST').map((r) => r.body);
+  const fetched = (what) => asked.filter((r) => r.url.includes(what)).length;
   await finder.goto(base + '/', { waitUntil: 'networkidle' });
   await live(finder);
+  await finder.waitForFunction(() => window.GachaEgg && window.Gacha.back(), null, { timeout: 30000 });
+  await finder.waitForTimeout(600);
+  const looks = asked.filter((r) => r.url.includes('look'));
+  check('every page asks once what the machine wears: one exact address, and no login with it', looks.length === 1 && looks[0].url === '/api/santa?look=1' && looks[0].method === 'GET' && !looks[0].login, JSON.stringify(looks));
+  check('a visitor is sent nothing of what is behind the door', fetched('works.glb') === 0 && fetched('door=') === 0 && fetched('wall=') === 0);
+  check('a machine nobody has changed wears the plain look', JSON.stringify((await backOf(finder)).look) === '{"lamp":"off","cap":"dome"}', JSON.stringify((await backOf(finder)).look));
+  // the display card inside the glass: a tap changes it for the next of three, on this screen only
+  const cardAt = (await finder.evaluate(() => window.Gacha.points())).card;
+  await finder.mouse.click(cardAt.x, cardAt.y);
+  await finder.waitForFunction(() => window.Gacha.back().card === 1, null, { timeout: 6000 }).catch(() => {});
+  check('a tap on the display card brings the next card down', (await backOf(finder)).card === 1, String((await backOf(finder)).card));
+  for (let i = 0; i < 2; i++) { await finder.waitForTimeout(900); await finder.mouse.click(cardAt.x, cardAt.y); }
+  await finder.waitForFunction(() => window.Gacha.back().card === 0, null, { timeout: 6000 }).catch(() => {});
+  check('three taps go round all three cards', (await backOf(finder)).card === 0, String((await backOf(finder)).card));
+  await finder.waitForTimeout(900);
+  await finder.mouse.click(cardAt.x, cardAt.y); // left on the second card, to see below that it is not kept
+  await finder.waitForFunction(() => window.Gacha.back().card === 1, null, { timeout: 6000 }).catch(() => {});
+  check('and nothing is sent for it', (await backOf(finder)).card === 1 && sent().length === 0 && fetched('look=1') === 1, `card ${(await backOf(finder)).card}`);
   await finder.click('.tilt');
   check('the tilt button says what happened', (await finder.textContent('.tilt')).includes('Tilt is on'));
   await jolt(finder, 0);
@@ -459,36 +487,391 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await finder.waitForTimeout(700);
   await tapCapsule(finder);
   await finder.waitForSelector('#stage .egg:not([hidden])', { timeout: 30000 });
-  check('its capsule holds a marker', (await finder.textContent('#stage .egg')).includes('marker'));
-  await snap(finder, 'e2e-marker');
+  check('its capsule holds the keys', (await finder.textContent('#stage .egg')).includes('You found the keys'));
+  check('and the works are on their way before the door is asked for', fetched('works.glb') === 1);
+  check('the key is theirs from that moment: closing the page on the card does not lose it', await finder.evaluate(() => localStorage.getItem('gs:key') === '1' && localStorage.getItem('gs:pen') === '1'));
+  await snap(finder, 'e2e-keys');
   await finder.click('#stage .egg .btn');
-  await finder.waitForSelector('.pen-bar.tools', { timeout: 30000 });
-  await finder.waitForTimeout(1500);
-  const pad = await finder.locator('#toy').boundingBox();
-  await finder.mouse.move(pad.x + pad.width * 0.3, pad.y + pad.height * 0.4);
+  check('the key opens the door on the back', await doorIs(finder, 'open', 'back'));
+  await finder.waitForTimeout(900);
+  check('with the door open, the tools are under the machine', (await finder.locator('.pen-bar.tools button').allTextContents()).join('|') === 'Lamp color|Button|Write|Close it up');
+  check('the notes are asked for only now, under the door name', fetched('door=1') === 1 && fetched('wall=') === 0 && fetched('works.glb') === 1);
+  const spots = (await backOf(finder)).spots;
+  const cramped = Object.entries(spots).filter(([, at]) => Math.min(at.w, at.h) < 44).map(([name]) => name);
+  check('every thing in the bay answers a finger over at least 44 px on a phone', Object.keys(spots).length >= 19 && cramped.length === 0, cramped.join(', ') || Object.keys(spots).length + ' things');
+  check('the open bay fits a phone', await noOverflow(finder));
+  await snap(finder, 'e2e-bay');
+
+  // the lamp: its plug goes into another socket, and that is sent at once
+  await tapSpot(finder, 'socket_pink');
+  check('a plug in the pink socket: a passing note says the lamp is pink for everybody', await said(finder, 'The lamp is pink now, for everybody.'), await toastOf(finder));
+  const pinkAt = Date.now();
+  check('one request, with the part and the value and nothing else', sent().length === 1 && sent()[0] === JSON.stringify({ action: 'look', part: 'lamp', value: 'pink' }), sent().join(' '));
+  check('the look is not read back afterwards', fetched('look=1') === 1 && (await backOf(finder)).look.lamp === 'pink');
+  check('the note is a status, for a screen reader', (await finder.getAttribute('.toast', 'role')) === 'status');
+  // too soon after: the machine is busy. The cap stays where it was put, on this screen, until the door closes.
+  await tapSpot(finder, 'cap_star');
+  check('a second change straight away is asked to wait', await said(finder, 'Give the machine a minute.'), await toastOf(finder));
+  check('and stays where it was put, on this screen', (await backOf(finder)).look.cap === 'star');
+  // carried by a finger: nothing is sent while the plug is in the hand, or when it is let go over nothing
+  let plug = (await backOf(finder)).spots.plug;
+  await finder.mouse.move(plug.x, plug.y);
   await finder.mouse.down();
-  await finder.mouse.move(pad.x + pad.width * 0.5, pad.y + pad.height * 0.55, { steps: 6 });
-  await finder.mouse.move(pad.x + pad.width * 0.7, pad.y + pad.height * 0.4, { steps: 6 });
+  await finder.mouse.move(plug.x - 30, plug.y - 150, { steps: 6 });
+  await finder.waitForTimeout(200);
+  await snap(finder, 'e2e-plug-carried');
+  await finder.mouse.up();
+  await finder.waitForTimeout(700);
+  check('a plug let go over nothing goes back to its socket, and nothing is sent', sent().length === 2 && (await backOf(finder)).look.lamp === 'pink', sent().length + ' sent');
+  // carried right out of the picture and let go there: it is drawn at the edge of the bay, and still seats nowhere
+  plug = (await backOf(finder)).spots.plug;
+  const toyBox = await finder.locator('#toy').boundingBox();
+  await finder.mouse.move(plug.x, plug.y);
+  await finder.mouse.down();
+  await finder.mouse.move(plug.x + 20, plug.y - 60, { steps: 4 });
+  await finder.mouse.move(toyBox.x + toyBox.width + 60, toyBox.y + toyBox.height + 140, { steps: 8 });
+  await finder.waitForTimeout(150);
+  await finder.mouse.up();
+  await finder.waitForTimeout(800);
+  const plugBack = (await backOf(finder)).spots.plug;
+  check('a plug let go outside the picture goes back too, and nothing is sent', sent().length === 2 && (await backOf(finder)).look.lamp === 'pink' && Math.hypot(plugBack.x - plug.x, plugBack.y - plug.y) < 4, `${sent().length} sent, plug ${Math.round(plugBack.x - plug.x)},${Math.round(plugBack.y - plug.y)} from where it was`);
+  for (const name of ['coin', 'bell', 'screw', 'gear_big']) { await tapSpot(finder, name); await finder.waitForTimeout(150); }
+  await finder.waitForTimeout(600);
+  check('the rest of the works are only to play with: nothing is sent', sent().length === 2);
+
+  // the paper inside the door: the marker, and the key for a scratch
+  await finder.click('.pen-bar.tools [data-k="write"]');
+  await finder.waitForSelector('#machine.inking', { timeout: 15000 });
+  await finder.waitForTimeout(900);
+  const paper = (await backOf(finder)).spots.paper;
+  await finder.mouse.move(paper.x - 40, paper.y - 30);
+  await finder.mouse.down();
+  await finder.mouse.move(paper.x, paper.y + 20, { steps: 6 });
+  await finder.mouse.move(paper.x + 40, paper.y - 30, { steps: 6 });
+  await finder.mouse.up();
+  check('the key is the fifth thing to write with', (await finder.locator('.pen-dot').count()) === 5 && (await finder.getAttribute('.pen-dot.key', 'aria-label')) === 'The key: scratch a line');
+  await finder.click('.pen-dot.key');
+  await finder.mouse.move(paper.x - 50, paper.y + 60);
+  await finder.mouse.down();
+  await finder.mouse.move(paper.x + 50, paper.y + 70, { steps: 8 });
   await finder.mouse.up();
   await snap(finder, 'e2e-writing');
-  await finder.click('.pen-bar .btn.go');
-  await finder.waitForSelector('.toast');
-  const wall = await (await finder.request.get(base + '/api/santa?wall=1')).json();
-  check('the note is saved to the shared board, with no name on it', wall.notes.length >= 1 && wall.notes.every((n) => Object.keys(n).sort().join() === 'id,s'), JSON.stringify(wall).slice(0, 120));
+  await finder.click('.pen-bar.tools [data-k="done"]');
+  check('Done saves the note', await said(finder, 'Your note is inside the door, for whoever has a key.'), await toastOf(finder));
+  const posted = JSON.parse(sent()[2] || '{}');
+  check('it is sent to the door: a marker line and a scratch', posted.action === 'door' && Array.isArray(posted.strokes) && posted.strokes.length === 2 && posted.strokes[0][0] === '0' && posted.strokes[1][0] === '4', (sent()[2] || '').slice(0, 100));
+  const door = await (await finder.request.get(base + '/api/santa?door=1')).json();
+  check('the note is inside the door, with no name on it', door.notes.length >= 1 && door.notes.every((n) => Object.keys(n).sort().join() === 'id,s'), JSON.stringify(door).slice(0, 120));
+  // closing up: the cap that was asked to wait gets its second try
+  await finder.waitForTimeout(Math.max(0, 5300 - (Date.now() - pinkAt)));
+  await finder.click('.pen-bar.tools [data-k="close"]');
+  check('Close it up shuts the door and turns the machine to the front', await doorIs(finder, 'shut', 'front'));
+  await finder.waitForFunction(() => window.Gacha.back().look.cap === 'star', null, { timeout: 8000 }).catch(() => {});
+  await finder.waitForTimeout(900);
+  check('the change that was asked to wait is sent again on closing', sent().length === 4 && sent()[3] === JSON.stringify({ action: 'look', part: 'cap', value: 'star' }), sent().slice(3).join(' '));
+  check('the front wears what the server answered', JSON.stringify((await backOf(finder)).look) === '{"lamp":"pink","cap":"star"}', JSON.stringify((await backOf(finder)).look));
+  await snap(finder, 'e2e-front-new-look');
   await finder.reload({ waitUntil: 'networkidle' });
   await live(finder);
   await finder.waitForSelector('.pen-chip');
-  check('the marker is kept on that phone', true);
-  // anyone can turn the machine around and read the board
-  const asked = ana.waitForRequest((r) => r.url().includes('wall=1'), { timeout: 20000 }).then(() => true, () => false);
+  check('the key is kept on that phone', (await finder.textContent('.pen-chip')).includes('Open the back'));
+  await finder.waitForFunction(() => window.Gacha.back().look.lamp === 'pink', null, { timeout: 8000 }).catch(() => {});
+  check('and the machine comes back wearing the same look', JSON.stringify((await backOf(finder)).look) === '{"lamp":"pink","cap":"star"}');
+  check('the card swapped by hand was not kept: it is the first card again', (await backOf(finder)).card === 0, String((await backOf(finder)).card));
+  check('for somebody who comes back with a key, the works wait until the door is asked for', fetched('works.glb') === 1);
+
+  // the same with a keyboard and no pointer: the plain buttons
+  await finder.focus('.pen-chip');
+  await finder.keyboard.press('Enter');
+  check('with a keyboard: Enter on the button opens the back', await doorIs(finder, 'open', 'back'));
+  check('and the works are fetched then', fetched('works.glb') === 2);
+  await finder.waitForTimeout(600);
+  check('focus lands on the tools', await finder.evaluate(() => Boolean(document.activeElement && document.activeElement.closest('.pen-bar.tools'))));
+  await finder.focus('.pen-bar.tools [data-k="lamp"]');
+  await finder.keyboard.press('Enter');
+  check('Lamp color unfolds five named choices, the worn one marked', (await finder.locator('.pen-row.choices button').allTextContents()).join('|') === 'Off|Amber|Pink|Periwinkle|Butter'
+    && (await finder.getAttribute('.pen-bar.tools [data-k="lamp.pink"]', 'aria-pressed')) === 'true' && (await finder.getAttribute('.pen-bar.tools [data-k="lamp"]', 'aria-expanded')) === 'true');
+  await finder.focus('.pen-bar.tools [data-k="lamp.butter"]');
+  await finder.keyboard.press('Enter');
+  check('a choice changes the lamp for everybody', await said(finder, 'The lamp is butter yellow now, for everybody.'), await toastOf(finder));
+  check('and focus stays on the choice that was pressed', (await finder.evaluate(() => document.activeElement && document.activeElement.dataset.k)) === 'lamp.butter');
+  await finder.focus('.pen-bar.tools [data-k="close"]');
+  await finder.keyboard.press('Enter');
+  check('Close it up closes it', await doorIs(finder, 'shut', 'front'));
+  check('and focus goes back to the button that opened it', (await finder.evaluate(() => document.activeElement && document.activeElement.dataset.k)) === 'open');
+
+  // somebody without a key: the machine turns round, the door is locked, and nothing behind it is sent
+  const anaAsked = watch(ana);
   const body = await ana.locator('#toy').boundingBox();
-  await ana.mouse.move(body.x + body.width * 0.3, body.y + body.height * 0.36);
+  const anaCard = (await ana.evaluate(() => window.Gacha.points())).card; // the drag begins on the display card
+  await ana.mouse.move(anaCard.x, anaCard.y);
   await ana.mouse.down();
-  await ana.mouse.move(body.x + body.width * 0.85, body.y + body.height * 0.36, { steps: 8 });
+  await ana.mouse.move(anaCard.x + body.width * 0.55, anaCard.y, { steps: 8 });
   await ana.mouse.up();
-  check('dragging the machine sideways turns it around to show the board', await asked);
+  await ana.waitForFunction(() => window.Gacha.back().facing === 'back', null, { timeout: 15000 }).catch(() => {});
+  check('dragging the machine sideways turns it around, and a drag that begins on the card leaves the card as it was', (await backOf(ana)).facing === 'back' && (await backOf(ana)).card === 0, `${(await backOf(ana)).facing}, card ${(await backOf(ana)).card}`);
   await ana.waitForTimeout(1200);
   await snap(ana, 'e2e-back');
+  const hole = (await ana.evaluate(() => window.Gacha.points())).keyhole;
+  await ana.mouse.click(hole.x, hole.y);
+  check('without a key the door is locked, and says so', await said(ana, 'Locked. Somebody has the key.'), await toastOf(ana));
+  check('it stays shut, and nothing behind it was sent', (await backOf(ana)).state === 'shut' && !anaAsked.some((r) => /works\.glb|door=|wall=/.test(r.url)), anaAsked.map((r) => r.url).join(' '));
+  check('a party page shows no button for the back', (await ana.locator('.pen-chip').count()) === 0);
+  await ana.goto(`${base}/${slug}`, { waitUntil: 'networkidle' });
+  await live(ana);
+  await ana.waitForFunction(() => window.Gacha.back() && window.Gacha.back().look.lamp === 'butter', null, { timeout: 15000 }).catch(() => {});
+  check('a party page wears the look everybody shares', /^\/[a-z]+-[a-z]+-[a-z]+-[0-9][0-9]$/.test(new URL(ana.url()).pathname) && JSON.stringify((await backOf(ana)).look) === '{"lamp":"butter","cap":"star"}', new URL(ana.url()).pathname + ' ' + JSON.stringify((await backOf(ana)).look));
+
+  // ---------- the door against a server that answers every way it can ----------
+  // A pretend server stands in for the two addresses the door uses, so each refusal can be asked for by name
+  // and none of the real machine's allowance is spent. st.look is what it holds; st.script is how the next
+  // change requests are answered, in order: {} takes it, { code, status } refuses it, { delay } is slow.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const keyHolder = async (label, { size = [390, 844], st = {} } = {}) => {
+    const ctx = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: size[0], height: size[1] }, hasTouch: true, isMobile: true });
+    await ctx.addInitScript(() => { try { localStorage.setItem('gs:pen', '1'); localStorage.setItem('gs:key', '1'); } catch {} if (window.DeviceMotionEvent) window.DeviceMotionEvent.requestPermission = async () => 'granted'; });
+    const page = await ctx.newPage();
+    pages.push([label, page]);
+    page.on('pageerror', (e) => problems.push(`${label}: ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error' && !/status of 4\d\d|Failed to load resource|ERR_FAILED/.test(m.text())) problems.push(`${label}: ${m.text()}`); });
+    Object.assign(st, { look: { lamp: 'off', cap: 'dome' }, posts: [], script: [], lookDelay: 0, off: false, reads: 0, ...st });
+    const json = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) }).catch(() => {});
+    await page.route('**/api/santa?look=1', async (route) => { st.reads++; const answer = st.off ? { lamp: 'off', cap: 'dome', off: true } : { ...st.look }; if (st.lookDelay) await sleep(st.lookDelay); json(route, 200, answer); });
+    await page.route('**/api/santa?door=1', (route) => json(route, 200, st.off ? { notes: [], off: true } : { notes: [] }));
+    await page.route('**/api/santa', async (route) => {
+      let b = {};
+      try { b = JSON.parse(route.request().postData() || '{}'); } catch {}
+      if (route.request().method() !== 'POST' || b.action !== 'look') return route.continue();
+      const step = st.script.shift() || {};
+      const row = { ...b, at: Date.now() };
+      st.posts.push(row);
+      if (step.delay) await sleep(step.delay);
+      row.answered = Date.now();
+      if (step.abort) return route.abort().catch(() => {});
+      if (step.code) return json(route, step.status || 429, { error: { code: step.code, message: 'x' } });
+      if (step.raw !== undefined) return json(route, 200, step.raw);
+      st.look = { ...st.look, [b.part]: b.value };
+      json(route, 200, st.look);
+    });
+    await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await live(page);
+    await page.waitForFunction(() => window.GachaEgg && window.Gacha.back(), null, { timeout: 30000 });
+    await page.waitForTimeout(700);
+    return { page, st, ctx, values: () => st.posts.map((r) => r.value).join() };
+  };
+  const lookNow = async (page) => JSON.stringify((await backOf(page)).look);
+  const openUp = async (page) => { await page.click('.pen-bar [data-k="open"]'); const ok = await doorIs(page, 'open', 'back'); await page.waitForTimeout(700); return ok; };
+  const closeUp = async (page) => { await page.click('.pen-bar.tools [data-k="close"]'); return doorIs(page, 'shut', 'front'); };
+
+  // each refusal has its own words, and its own outcome
+  const rf = await keyHolder('Refused');
+  await openUp(rf.page);
+  const refuse = async (spot, step) => { rf.st.script = [step]; await tapSpot(rf.page, spot); await rf.page.waitForTimeout(1300); return `${await lookNow(rf.page)} ${await toastOf(rf.page)}`; };
+  let got = await refuse('socket_pink', { code: 'machine_resting' });
+  check('allowance spent: the choice stays on this screen, and the note says only they can see it', got === '{"lamp":"pink","cap":"dome"} The machine has been changed a lot lately and is resting for an hour or two. Only you can see this change.', got);
+  got = await refuse('cap_star', { code: 'bad_look', status: 400 });
+  check('a refusal the page has no words for goes back, and is not called a lost connection', got === '{"lamp":"pink","cap":"dome"} The machine did not take that. It is back the way it was.', got);
+  got = await refuse('cap_heart', { raw: 'null' });
+  check('an answer that is not a look goes back the same way', got === '{"lamp":"pink","cap":"dome"} The machine did not take that. It is back the way it was.', got);
+  got = await refuse('cap_square', { abort: true });
+  check('no connection goes back and says so', got === '{"lamp":"pink","cap":"dome"} Could not reach the machine. It is back the way it was.', got);
+  got = await refuse('cap_dish', { code: 'look_pinned', status: 403 });
+  check('a pinned look goes back and says so', got === '{"lamp":"pink","cap":"dome"} The machine is staying as it is for now.', got);
+  const askedSoFar = rf.st.posts.length;
+  await closeUp(rf.page);
+  await rf.page.waitForTimeout(6500);
+  check('a resting machine is not asked again on closing, and the front keeps the choice on this screen', rf.st.posts.length === askedSoFar && (await lookNow(rf.page)) === '{"lamp":"pink","cap":"dome"}', `${rf.st.posts.length} asks, ${await lookNow(rf.page)}`);
+  await rf.ctx.close();
+
+  // chosen twice quickly, and answers that come back late
+  const lt = await keyHolder('Late');
+  await openUp(lt.page);
+  let at = (await backOf(lt.page)).spots;
+  await lt.page.mouse.click(at.socket_amber.x, at.socket_amber.y);
+  await lt.page.mouse.click(at.socket_pink.x, at.socket_pink.y); // before the plug has landed in amber
+  await said(lt.page, 'The lamp is pink now, for everybody.');
+  await lt.page.waitForTimeout(600);
+  at = (await backOf(lt.page)).spots;
+  check('a second socket chosen before the plug lands: only the later choice is sent', lt.values() === 'pink' && Math.abs(at.plug.x - at.socket_pink.x) < 3, lt.values());
+  lt.st.script = [{ delay: 2600, code: 'machine_busy' }];
+  await tapSpot(lt.page, 'cap_star');
+  await lt.page.waitForTimeout(450);
+  await closeUp(lt.page); // the door is shut before the answer comes
+  check('"too soon", answered after the door has shut, is still said', await said(lt.page, 'Give the machine a minute.'), await toastOf(lt.page));
+  check('and the front wears what they chose meanwhile, on this screen', (await lookNow(lt.page)) === '{"lamp":"pink","cap":"star"}', await lookNow(lt.page));
+  for (let i = 0; i < 90 && lt.st.posts.length < 3; i++) await sleep(100);
+  const waited = lt.st.posts[2] ? lt.st.posts[2].at - lt.st.posts[1].answered : -1;
+  check('the second try goes by itself, once the five seconds are over', lt.values() === 'pink,star,star' && waited >= 5000 && waited < 7500, `${lt.values()} after ${waited} ms`);
+  check('and is told to everybody', await said(lt.page, 'The button is a star now, for everybody.'), await toastOf(lt.page));
+  await openUp(lt.page);
+  lt.st.script = [{ code: 'machine_busy' }, { code: 'machine_busy' }];
+  await tapSpot(lt.page, 'cap_heart');
+  await lt.page.waitForTimeout(400);
+  await closeUp(lt.page);
+  for (let i = 0; i < 120 && lt.st.posts.length < 5; i++) await sleep(100);
+  check('refused a second time, it goes back and says so', await said(lt.page, 'The machine was still busy. It is back the way it was.') && (await lookNow(lt.page)) === '{"lamp":"pink","cap":"star"}', `${await toastOf(lt.page)} ${await lookNow(lt.page)}`);
+  // Write, pressed while the door is swinging shut
+  await openUp(lt.page);
+  await lt.page.click('.pen-bar.tools [data-k="close"]');
+  await lt.page.waitForTimeout(120);
+  await lt.page.click('.pen-bar.tools [data-k="write"]', { timeout: 1500 }).catch(() => {});
+  await doorIs(lt.page, 'shut', 'front');
+  await lt.page.waitForTimeout(900);
+  const leftOn = await lt.page.evaluate(() => ({ inking: document.querySelector('#machine').classList.contains('inking'), touch: document.querySelector('#toy').style.touchAction, tools: document.querySelectorAll('.pen-bar.tools').length }));
+  check('Write pressed while the door swings shut leaves the paper off and the front its own', !leftOn.inking && leftOn.touch === 'pan-y' && leftOn.tools === 0, JSON.stringify(leftOn));
+  await lt.ctx.close();
+
+  // an old refusal that comes in after a newer choice has been taken: the newer one stands, and nothing is tried again
+  const od = await keyHolder('Order');
+  await openUp(od.page);
+  od.st.script = [{ delay: 2600, code: 'machine_busy' }, {}];
+  at = (await backOf(od.page)).spots;
+  await od.page.mouse.click(at.socket_amber.x, at.socket_amber.y);
+  for (let i = 0; i < 30 && od.st.posts.length < 1; i++) await od.page.waitForTimeout(100);
+  await od.page.mouse.click(at.socket_pink.x, at.socket_pink.y);
+  check('the later choice is answered first, and is said', (await said(od.page, 'The lamp is pink now, for everybody.')) && od.values() === 'amber,pink', od.values());
+  await od.page.waitForTimeout(3200); // the refusal of the earlier choice has come in by now
+  check('the earlier choice, refused afterwards, changes nothing on the screen', (await lookNow(od.page)) === '{"lamp":"pink","cap":"dome"}' && !(await toastOf(od.page)).includes('Give the machine'), `${await lookNow(od.page)} / ${await toastOf(od.page)}`);
+  await closeUp(od.page);
+  await od.page.waitForTimeout(6200);
+  check('and it is not sent again when the door closes', od.values() === 'amber,pink' && (await lookNow(od.page)) === '{"lamp":"pink","cap":"dome"}', od.values());
+  // the same choice pressed twice before the plug has landed is still one choice, and is sent
+  await openUp(od.page);
+  await od.page.click('.pen-bar [data-k="lamp"]').catch(() => {});
+  await od.page.waitForSelector('.pen-bar.tools [data-k="lamp.butter"]', { timeout: 5000 }).catch(() => {});
+  const twice = await od.page.evaluate(() => { const b = document.querySelector('.pen-bar.tools [data-k="lamp.butter"]'); if (!b) return false; b.click(); b.click(); return true; });
+  await od.page.waitForTimeout(1500);
+  check('the same choice pressed twice before it lands is sent once', twice && od.values() === 'amber,pink,butter', `${twice} ${od.values()}`);
+  await od.ctx.close();
+
+  // the owner's switch, from each way the page can hear of it
+  const sw = await keyHolder('Switch');
+  await openUp(sw.page);
+  sw.st.script = [{ code: 'wall_off', status: 403 }];
+  await tapSpot(sw.page, 'socket_pink');
+  check('a change refused because the board is closed says so', await said(sw.page, 'The back is closed for now.'), await toastOf(sw.page));
+  check('the door is closed up, and the machine wears the plain look', (await doorIs(sw.page, 'shut', 'front')) && (await lookNow(sw.page)) === '{"lamp":"off","cap":"dome"}', await lookNow(sw.page));
+  await sw.page.waitForTimeout(600);
+  await sw.page.evaluate(() => document.querySelectorAll('.toast').forEach((n) => n.remove()));
+  await sw.page.click('.pen-bar [data-k="open"]');
+  await sw.page.waitForTimeout(1500);
+  check('and stays locked after that', (await backOf(sw.page)).state === 'shut' && (await toastOf(sw.page)) === 'The back is closed for now.', await toastOf(sw.page));
+  await sw.ctx.close();
+  const slow = await keyHolder('Slow read', { st: { off: true, lookDelay: 1800 } });
+  const slowAsked = watch(slow.page);
+  await slow.page.click('.pen-bar [data-k="open"]');
+  await slow.page.waitForTimeout(3500);
+  check('the door waits for the first read, and stays locked when it says the board is closed', (await backOf(slow.page)).state === 'shut' && (await toastOf(slow.page)) === 'The back is closed for now.' && !slowAsked.some((r) => /works\.glb|door=1/.test(r.url)), `${(await backOf(slow.page)).state} ${await toastOf(slow.page)}`);
+  await slow.ctx.close();
+  const nt = await keyHolder('Closed notes');
+  nt.st.off = true; // closed after this page read the look
+  await nt.page.click('.pen-bar [data-k="open"]');
+  check('notes that say the board is closed close the door up again', (await said(nt.page, 'The back is closed for now.')) && (await doorIs(nt.page, 'shut', 'front')), `${(await backOf(nt.page)).state} ${await toastOf(nt.page)}`);
+  await nt.ctx.close();
+
+  // a phone 320 px wide: things in the bay are still a finger apart, measured and then tapped off-center
+  const nar = await keyHolder('Narrow', { size: [320, 568] });
+  await openUp(nar.page);
+  at = (await backOf(nar.page)).spots;
+  const lampNames = ['off', 'amber', 'pink', 'periwinkle', 'butter'];
+  const gaps = lampNames.slice(1).map((n, i) => +(at['socket_' + n].x - at['socket_' + lampNames[i]].x).toFixed(1));
+  check('320 px wide: neighbouring sockets are at least 44 px apart', Math.min(...gaps) >= 44, gaps.join(' '));
+  const narBox = await nar.page.locator('#toy').boundingBox();
+  const cut = Object.entries(at).filter(([name]) => !['keyhole', 'paper'].includes(name)).filter(([, a]) => a.x - a.drawn[0] / 2 < narBox.x - 1 || a.x + a.drawn[0] / 2 > narBox.x + narBox.width + 1 || a.y - a.drawn[1] / 2 < narBox.y - 1 || a.y + a.drawn[1] / 2 > narBox.y + narBox.height + 1).map(([name]) => name);
+  check('320 px wide: with the camera that close, every part is still in the picture', cut.length === 0, cut.join(', '));
+  await snap(nar.page, 'e2e-bay-320');
+  await nar.page.touchscreen.tap(at.socket_pink.x + 20, at.socket_pink.y);
+  await nar.page.waitForTimeout(1100);
+  await nar.page.touchscreen.tap(at.socket_periwinkle.x - 20, at.socket_periwinkle.y);
+  await nar.page.waitForTimeout(1100);
+  check('320 px wide: a tap 20 px off a socket, toward its neighbour, still gets that socket', nar.values() === 'pink,periwinkle', nar.values());
+  await nar.page.click('.pen-bar.tools [data-k="write"]');
+  await nar.page.waitForSelector('#machine.inking', { timeout: 15000 });
+  const dots = await nar.page.evaluate(() => [...document.querySelectorAll('.pen-dot')].map((d) => { const r = d.getBoundingClientRect(); const hit = (x, y) => document.elementFromPoint(x, y) === d; return hit(r.left - 3, r.top + r.height / 2) && hit(r.right + 3, r.top + r.height / 2) && hit(r.left + r.width / 2, r.top - 3) && hit(r.left + r.width / 2, r.bottom + 3); }));
+  check('320 px wide: each of the pen\'s five dots answers a finger 3 px outside it', dots.length === 5 && dots.every(Boolean), JSON.stringify(dots));
+  check('320 px wide: no sideways scroll', await noOverflow(nar.page));
+  await nar.ctx.close();
+
+  // a phone held at a steady tilt with the door open: the loose screw slides to the rim, and then nothing is drawn
+  const tl = await keyHolder('Tilted');
+  await tl.page.click('.tilt');
+  await tl.page.waitForTimeout(400);
+  await openUp(tl.page);
+  // Carried by a real touch, not a mouse: the plug is lifted straight up first, which a browser would take for a
+  // scroll of the page if the machine let it. A second finger lands and lifts on the way, and changes nothing.
+  const pad = await tl.ctx.newCDPSession(tl.page);
+  const touches = (type, pts) => pad.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id, radiusX: 4, radiusY: 4, force: 1 })) });
+  await tl.page.evaluate(() => { window.__lost = 0; window.__lifts = 0; const c = document.querySelector('#toy'); c.addEventListener('pointercancel', () => window.__lost++); c.addEventListener('pointerup', () => window.__lifts++); });
+  at = (await backOf(tl.page)).spots;
+  await touches('touchStart', [[at.plug.x, at.plug.y, 0]]);
+  await tl.page.waitForTimeout(160);
+  for (let i = 1; i <= 6; i++) { await touches('touchMove', [[at.plug.x + 3 * i, at.plug.y - 14 * i, 0]]); await tl.page.waitForTimeout(30); }
+  const over = [at.socket_pink.x, at.socket_pink.y - 40];
+  for (let i = 1; i <= 6; i++) { await touches('touchMove', [[at.plug.x + 18 + (over[0] - at.plug.x - 18) * i / 6, at.plug.y - 84 + (over[1] - at.plug.y + 84) * i / 6, 0]]); await tl.page.waitForTimeout(30); }
+  // The second finger is a pointer made by hand: the browser's touch emulation cannot lift one finger of two.
+  await tl.page.evaluate(([x, y]) => { const c = document.querySelector('#toy'); for (const type of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(type, { pointerId: 77, pointerType: 'touch', isPrimary: false, clientX: x, clientY: y, button: 0, buttons: type === 'pointerdown' ? 1 : 0, bubbles: true, cancelable: true })); }, [at.bell.x, at.bell.y]);
+  await tl.page.waitForTimeout(500);
+  const midway = await tl.page.evaluate(() => `${window.__lost} lost, ${window.__lifts} lifted`);
+  const stillHeld = Math.abs((await backOf(tl.page)).spots.plug.x - over[0]) < 12;
+  check('by touch: a plug lifted straight up is not taken for a scroll, and a second finger lifting seats nothing', midway === '0 lost, 1 lifted' && stillHeld && tl.values() === '', `${midway}, still held ${stillHeld}, sent "${tl.values()}"`);
+  await touches('touchEnd', []);
+  check('by touch: the finger that carried it lets go over the pink socket, and that is sent', (await said(tl.page, 'The lamp is pink now, for everybody.')) && tl.values() === 'pink', tl.values());
+  const screwWas = (await backOf(tl.page)).spots.screw.x;
+  await tl.page.evaluate(() => { window.__lean = setInterval(() => window.dispatchEvent(new DeviceMotionEvent('devicemotion', { acceleration: { x: 0, y: 0, z: 0 }, accelerationIncludingGravity: { x: 3.2, y: 9.3, z: 1 }, rotationRate: { alpha: 0, beta: 0, gamma: 0 }, interval: 16 })), 16); });
+  const drawnIn = async (ms) => { const from = await tl.page.evaluate(() => window.Gacha.frames()); await tl.page.waitForTimeout(ms); return (await tl.page.evaluate(() => window.Gacha.frames())) - from; };
+  for (let i = 0; i < 25 && (await drawnIn(1000)) > 0; i++); // the capsules in the globe lean over too, and a slow test machine takes a while to let them lie still
+  const screwIs = (await backOf(tl.page)).spots.screw.x;
+  const drawnSince = await drawnIn(3000);
+  await tl.page.evaluate(() => clearInterval(window.__lean));
+  check('door open, phone leaning: the loose screw slides', Math.abs(screwIs - screwWas) > 3, `${Math.round(screwWas)} to ${Math.round(screwIs)}`);
+  check('held at that tilt, the open machine is not drawn again', drawnSince <= 2, `${drawnSince} pictures in 3 s`); // a machine that had not come to rest would draw dozens
+  await tl.ctx.close();
+
+  // somebody's own capsule, asked for while the door is open and the machine has scrolled out of sight
+  // (A mouse, not a touch screen: with a mouse the machine turns its own handle, so the capsule comes without a crank.)
+  const own = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 390, height: 560 } });
+  await own.addInitScript(() => { try { localStorage.setItem('gs:pen', '1'); localStorage.setItem('gs:key', '1'); } catch {} });
+  const fin = await own.newPage();
+  pages.push(['Fin', fin]);
+  fin.on('pageerror', (e) => problems.push(`Fin: ${e.message}`));
+  fin.on('console', (m) => { if (m.type() === 'error' && !/status of 4\d\d/.test(m.text())) problems.push(`Fin: ${m.text()}`); });
+  await fin.goto(base + '/', { waitUntil: 'networkidle' });
+  const finParty = await fin.evaluate(async () => {
+    const post = (b) => fetch('/api/santa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
+    const o = await post({ action: 'create', title: 'Door party', name: 'Fin' });
+    for (const name of ['Gus', 'Hal']) await post({ action: 'join', p: o.party.id, name });
+    const drawn = await post({ action: 'draw', p: o.party.id, pid: o.pid, token: o.token });
+    localStorage.setItem('gs:' + o.party.id, JSON.stringify({ pid: o.pid, token: o.token }));
+    return { id: o.party.id, drawn: !drawn.error };
+  });
+  await fin.goto(`${base}/${finParty.id}`, { waitUntil: 'networkidle' });
+  await live(fin);
+  await fin.waitForSelector('#main .token');
+  await fin.waitForFunction(() => window.GachaEgg && window.Gacha.back(), null, { timeout: 30000 });
+  await fin.locator('#toy').scrollIntoViewIfNeeded();
+  await fin.waitForTimeout(500);
+  const finBody = await fin.locator('#toy').boundingBox();
+  await fin.mouse.move(finBody.x + finBody.width * 0.3, finBody.y + finBody.height * 0.36);
+  await fin.mouse.down();
+  await fin.mouse.move(finBody.x + finBody.width * 0.85, finBody.y + finBody.height * 0.36, { steps: 8 });
+  await fin.mouse.up();
+  await fin.waitForFunction(() => window.Gacha.back().facing === 'back', null, { timeout: 15000 }).catch(() => {});
+  await fin.waitForTimeout(1200);
+  let finHole = (await fin.evaluate(() => window.Gacha.points())).keyhole;
+  await fin.mouse.click(finHole.x, finHole.y);
+  await doorIs(fin, 'keyed');
+  await fin.waitForTimeout(400);
+  finHole = (await fin.evaluate(() => window.Gacha.points())).keyhole;
+  await fin.mouse.click(finHole.x, finHole.y);
+  check('on a party page a key holder opens the door by hand', finParty.drawn && (await doorIs(fin, 'open', 'back')), JSON.stringify(finParty));
+  await fin.waitForTimeout(700);
+  await fin.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await fin.waitForTimeout(600);
+  const outOfSight = await fin.evaluate(() => document.querySelector('#machine').getBoundingClientRect().bottom < 0);
+  await fin.evaluate(() => document.querySelector('#main .token').click());
+  const cameOut = await fin.waitForSelector('.stage-tip', { timeout: 40000 }).then(() => true, () => false);
+  check('their own token, pressed with the door open and the machine out of sight, still brings their capsule', outOfSight && cameOut && (await backOf(fin)).state === 'shut', `out of sight ${outOfSight}, capsule ${cameOut}, door ${(await backOf(fin)).state}`);
+  await own.close();
 
   check('no page errors or blocked resources', problems.length === 0, problems.join(' | '));
   await browser.close();

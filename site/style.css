@@ -330,9 +330,23 @@ details>div{display:grid; gap:.8rem; padding-top:.8rem}
 .pen-row{display:flex; align-items:center; gap:.55rem; flex-wrap:wrap; justify-content:center; width:100%}
 .pen-dot{flex:none; width:2.4rem; height:2.4rem; padding:0; border-radius:50%; border:4px solid #FFF8EE; background:var(--c); box-shadow:0 0 0 1.5px var(--line); cursor:pointer}
 .pen-dot[aria-pressed='true']{box-shadow:0 0 0 3px var(--focus)}
+.pen-dot{position:relative}
+.pen-dot::after{content:''; position:absolute; inset:calc(-4px - .275rem)} /* the dot stays its size; a finger also gets half the gap on each side of it, 47 px in all. Measured from inside the 4 px border, so that comes off first */
 .pen-ink{flex:1 1 3rem; min-width:3rem; height:.7rem; border-radius:99px; background:#FFF8EE; border:1.5px solid var(--line); overflow:hidden}
 .pen-ink i{display:block; height:100%; border-radius:99px; transition:width .2s}
 .pen-note{font-size:.8rem; font-weight:700; color:var(--soft); text-align:center}
+/* The key: a brass ring, a shaft and two teeth. Sized in em, so the small one on a button is the same drawing. */
+.key-art{display:block; flex:none; position:relative; font-size:1rem; width:1.5em; height:4.2em; transform:rotate(-24deg)}
+.key-art::before{content:''; position:absolute; left:0; top:0; width:1.5em; height:1.5em; box-sizing:border-box; border-radius:50%; border:.36em solid #E3B23C}
+.key-art::after{content:''; position:absolute; left:.57em; top:1.4em; width:.9em; height:2.8em;
+  background:linear-gradient(#E3B23C,#E3B23C) 0 0/.36em 100% no-repeat,linear-gradient(#E3B23C,#E3B23C) .36em 1.55em/.34em .3em no-repeat,linear-gradient(#E3B23C,#E3B23C) .36em 2.15em/.46em .3em no-repeat}
+.key-art.small{font-size:.4rem; margin:0 .2rem 0 .1rem}
+.ring-art{display:flex; align-items:flex-start; justify-content:center; gap:1.1rem; margin:.3rem 0 .5rem}
+.ring-art .pen-art{margin:0}
+.pen-dot.key{background:radial-gradient(circle at 50% 30%,#FFF8EE 0 .16rem,#E3B23C .17rem .4rem,transparent .42rem),linear-gradient(#E3B23C,#E3B23C) 50% 80%/.2rem .85rem no-repeat,#FFF8EE}
+.pen-row.choices .btn[aria-pressed='true']{box-shadow:0 0 0 3px var(--focus)}
+/* With reduced motion the machine jumps between its views, so the picture dips across the jump. */
+.machine.swap canvas{opacity:.12; transition:opacity .16s}
 .slip.egg{padding-top:1.6rem}
 .slip.egg::before{background:repeating-linear-gradient(135deg,#80DAAC 0 .5rem,#FFF8EE .5rem 1.1rem)}
 
