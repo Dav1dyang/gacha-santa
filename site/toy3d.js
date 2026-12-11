@@ -731,6 +731,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   let gearDrag = null; // a finger turning a gear
   let keyDrag = null; // a finger turning the key
   let swipe = null; // a sideways drag across the open bay
+  let finger = null; // the pointer that owns the gesture in progress: a second finger neither joins it nor ends it
+  let camNow = 'home'; // where the camera stands: see CAMS
+  let lens = 1; // how far its lens is zoomed in
   let turnGoal = BASE_TURN;
   let tiltGoal = 0;
   let dialAngle = 0; // degrees turned so far
@@ -803,7 +806,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   function setPaused(on) {
     if (paused === Boolean(on)) return;
     paused = Boolean(on);
-    if (paused && (hand || gearDrag)) handHome(false);
+    if (paused && (hand || gearDrag || keyDrag)) dropHold(false);
     if (paused) { pausedAt = performance.now(); if (raf) cancelAnimationFrame(raf); raf = 0; clearTimeout(idle); idle = 0; } else { skew += performance.now() - pausedAt; lastT = performance.now(); kick(); }
   }
   let pausedAt = 0;
@@ -823,13 +826,17 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     });
   }
 
+  // The works are small things close together. On a narrow phone the lens comes in further on them, so that
+  // neighbouring sockets and caps stay a finger apart (44 px, down to a phone 320 px wide).
+  function lensFor(name) { return name === 'bay' ? THREE.MathUtils.clamp(393 / (canvas.clientHeight || 393), 1, 1.19) : 1; }
   function resize() {
     const w = canvas.clientWidth || 300;
     const h = canvas.clientHeight || 375;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    if (camNow === 'bay') { lens = lensFor('bay'); camera.zoom = lens; }
     camera.updateProjectionMatrix();
-    if (hand || gearDrag) handHome(false);
+    if (hand || gearDrag || keyDrag) dropHold(false);
     kick();
   }
   new ResizeObserver(resize).observe(canvas);
@@ -885,7 +892,20 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     try { canvas.setPointerCapture(ev.pointerId); } catch {}
   };
   canvas.style.touchAction = 'pan-y';
+  const held = () => pen || keyDrag || hand || gearDrag || swipe || turning || drag;
   canvas.addEventListener('pointerdown', (ev) => {
+    if (finger !== null) {
+      // A gesture is under way. Another finger is not part of it. If the finger that began it has been lost
+      // without a word (the canvas no longer holds it), the gesture is called off and this touch starts afresh.
+      let alive = false;
+      try { alive = canvas.hasPointerCapture(finger); } catch {}
+      if (alive) return;
+      letGo({ type: 'pointercancel', pointerId: finger });
+    }
+    down(ev);
+    if (held()) finger = ev.pointerId;
+  });
+  function down(ev) {
     const rect = toNdc(ev);
     ray.setFromCamera(ndc, camera);
     if (inking) {
@@ -941,8 +961,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
       return;
     }
     if (hits(bodyParts)) { jostle(0.12); nudge(side, 0.35); emit('body'); startTurn(ev, rect); }
-  });
+  }
   canvas.addEventListener('pointermove', (ev) => {
+    if (finger !== null && ev.pointerId !== finger) return;
     if (pen) {
       toNdc(ev);
       ray.setFromCamera(ndc, camera);
@@ -961,7 +982,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
       const far = Math.min(1, Math.abs(keyDrag.net) / (QUARTER * 1.1));
       setKey(QUARTER * 0.86 * Math.sin((far * Math.PI) / 2));
       kick();
-      if (far >= 1) { keyDrag = null; openBack(); }
+      if (far >= 1) { keyDrag = null; if (backState === 'keyed') openBack(); }
       return;
     }
     if (hand || gearDrag || swipe) return insideMove(ev);
@@ -1001,12 +1022,15 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     if (facing() === 'back') { canvas.style.cursor = backState === 'open' ? (under(ev, rect) ? 'pointer' : '') : backState !== 'moving' && within(doorLock, 0.13, ev, rect) ? 'pointer' : 'grab'; return; }
     canvas.style.cursor = within(dial, 0.42, ev, rect) ? 'grab' : within(slotAt, 0.2, ev, rect) || fidgets.some((f) => hits(f.parts)) || hits([shell]) ? 'pointer' : '';
   });
-  const letGo = (ev) => {
+  function letGo(ev) {
+    if (finger !== null && ev && ev.pointerId !== finger) return; // somebody else's finger
+    finger = null;
     if (pen) { pen = false; emit('ink', { phase: 'end' }); return; }
     if (keyDrag) { // a tap on the key turns it; a turn begun and let go springs back
       const k = keyDrag, from = inside.key.rotation.z;
       keyDrag = null;
-      if (ev && ev.type === 'pointerup' && k.swept < 0.2) openBack(); else tween(200, (t) => setKey(from * (1 - t)));
+      if (backState !== 'keyed') return; // the key has left the lock since the finger went down
+      if (ev && ev.type === 'pointerup' && k.swept < 0.2) openBack(); else tween(200, (t) => { if (backState === 'keyed') setKey(from * (1 - t)); });
       return;
     }
     if (hand || gearDrag || swipe) return insideUp(ev);
@@ -1027,9 +1051,10 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     drag = null;
     canvas.style.cursor = '';
     if (rattle) { const from = rattle; tween(260, (k) => { rattle = from * (1 - k) * Math.cos(k * 9); setDial(); }).then(() => { rattle = 0; setDial(); kick(); }); }
-  };
+  }
   canvas.addEventListener('pointerup', letGo);
   canvas.addEventListener('pointercancel', letGo);
+  canvas.addEventListener('lostpointercapture', (ev) => { if (ev.pointerId === finger) letGo({ type: 'pointercancel', pointerId: finger }); }); // after a pointerup this finds nothing left to do
   if (!reduced && matchMedia('(pointer: fine)').matches) {
     addEventListener('pointermove', (ev) => { lean((ev.clientX / innerWidth) * 2 - 1, (ev.clientY / innerHeight) * 2 - 1); }, { passive: true });
   }
@@ -1073,18 +1098,19 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   }
   function lean(x, y) { leanX = THREE.MathUtils.clamp(x, -1, 1); leanY = THREE.MathUtils.clamp(y, -1, 1); aim(); }
   // The camera has a few places to stand. It walks from where it is to the one asked for.
-  let camNow = 'home';
   const camPos = HOME_POS.clone();
   const camLook = HOME_LOOK.clone();
   function camTo(name, ms = 650) {
     if (camNow === name) return Promise.resolve();
     camNow = name;
-    const p0 = camPos.clone(), l0 = camLook.clone(), [p1, l1] = CAMS[name];
+    const p0 = camPos.clone(), l0 = camLook.clone(), [p1, l1] = CAMS[name], z0 = lens;
     return tween(ms, (k) => {
       if (camNow !== name) return; // it has since been sent somewhere else
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       camera.position.copy(camPos.lerpVectors(p0, p1, e));
       camera.lookAt(camLook.lerpVectors(l0, l1, e));
+      const z1 = lensFor(name); // asked for each time: the page may be resized while the camera is on its way
+      if (z0 !== z1 || lens !== z1) { lens = z0 + (z1 - z0) * e; camera.zoom = lens; camera.updateProjectionMatrix(); }
     });
   }
   // Turn to show one face. square: come in close and square-on to the back.
@@ -1103,7 +1129,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     return side === 'back' ? Promise.resolve() : closeBack().then(() => showFace('front'));
   }
   // While on, touches on the paper inside the door are reported as 'ink' (x and y from 0 to 1).
-  function setInk(on) { inking = Boolean(on); pen = false; canvas.style.touchAction = inking ? 'none' : 'pan-y'; }
+  function setInk(on) { inking = Boolean(on) && backState === 'open'; pen = false; canvas.style.touchAction = inking ? 'none' : 'pan-y'; }
   function jostle(power) {
     for (const b of balls) { b.v.x += (Math.random() - 0.5) * 3.4 * power; b.v.y += Math.random() * 3 * power; b.v.z += (Math.random() - 0.5) * 2.4 * power; }
     wake();
@@ -1189,7 +1215,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     // A hand is never perfectly still: ignore the tremble, so a held phone does not redraw the machine forever.
     if (Math.abs(px - leanAt.x) > 0.04 || Math.abs(py - leanAt.y) > 0.04) { leanAt.x = px; leanAt.y = py; deep = true; lean(px, py); }
     if (!running && grav.distanceTo(asleepAt) > 0.8) wake();
-    if (backState === 'open') { screwLean = THREE.MathUtils.clamp(x, -1, 1); if (Math.abs(screwLean) > 0.05) roll(); }
+    if (backState === 'open') { screwLean = THREE.MathUtils.clamp(x, -1, 1); if (Math.abs(screwLean) > 0.05 && !screwPinned()) roll(); }
   }
   const leanAt = { x: 0, y: 0 };
   let pitchRest = null;
@@ -1428,6 +1454,11 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     for (const name of Object.keys(gears)) things.push({ kind: 'gear', name, obj: gears[name] });
     things.push({ kind: 'coin', name: 'coin', obj: chuteCoin }, { kind: 'bell', name: 'bell', obj: bell }, { kind: 'screw', name: 'screw', obj: screw });
     inside = { bay, liner, fittings, sockets, plug, wire, gears, pawl, coin: chuteCoin, bell, screw, caps, picture, latch, key, ring, things };
+    // A finger that has hold of a part, a gear or the key keeps it: the page must not scroll away under it.
+    // The canvas lets a touch scroll the page up and down (touch-action), and that is settled when the finger
+    // lands, before anyone knows what it landed on. So it is said here instead, when the touch begins, which is
+    // just after the pointer came down and took hold. Only a key holder ever gets this listener.
+    canvas.addEventListener('touchstart', (ev) => { if ((hand || gearDrag || keyDrag) && ev.cancelable) ev.preventDefault(); }, { passive: false });
     setKey(0);
     dress(false);
     return inside;
@@ -1435,8 +1466,11 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   // The lamp's wire runs from the plug's neck to the ring in the right wall and droops in front of the sockets.
   // It is laid again whenever the plug moves. Slack goes back into the wall, so it never hangs over the sockets.
   const wireCurve = new THREE.CatmullRomCurve3([]);
+  const hungAt = new THREE.Vector3(NaN, NaN, NaN);
   function hang() {
     const it = inside, p = it.plug.position, r = PLACES.lamp_ring;
+    if (hungAt.distanceToSquared(p) < 1e-10) return; // the plug has not moved, so the wire lies as it did
+    hungAt.copy(p);
     const top = p.y + PLUG_TALL - 0.01, span = Math.max(0.05, r[0] - p.x), near = Math.min(1, span / 0.986);
     const low = Math.max(0.745, Math.min(top, r[1]) - 0.1);
     wireCurve.points = [[p.x, top, p.z], [p.x + 0.03, top + 0.035, p.z + 0.07], [p.x + 0.16 * near, top + 0.01, p.z + 0.14], [p.x + span * 0.44, low, 0.27], [p.x + span * 0.74, low, 0.27],
@@ -1459,16 +1493,21 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   }
   // Put every part that can be moved where the look says it belongs. With animate, a part that is somewhere
   // else hops over, lifting off the wall on its way. Resolves when all are home.
-  function dress(animate) {
-    const it = inside, moves = [];
+  let dressing = 0; // counts the calls: one still on its way stops moving things when the next begins
+  let lastDress = Promise.resolve();
+  const dressed = async () => { for (;;) { const d = lastDress; await d; if (d === lastDress) return; } }; // every move begun so far is over
+  function dress(animate) { const going = dressNow(animate); lastDress = going; return going; }
+  function dressNow(animate) {
+    const it = inside, moves = [], turn = ++dressing;
     const go = (obj, at) => { if (Math.abs(obj.position.x - at[0]) + Math.abs(obj.position.y - at[1]) + Math.abs(obj.position.z - at[2]) > 0.002) moves.push([obj, obj.position.clone(), at]); };
     go(it.plug, plugSeat(look.lamp));
     for (const name of CAP_NAMES) go(it.caps[name], capSeat(name));
     const land = (k) => {
+      if (turn !== dressing) return;
       for (const [obj, from, at] of moves) obj.position.set(from.x + (at[0] - from.x) * k, from.y + (at[1] - from.y) * k, from.z + (at[2] - from.z) * k + Math.sin(k * Math.PI) * 0.12);
       hang();
     };
-    const settle = () => { it.picture.repaint(); lightBay(); };
+    const settle = () => { if (turn === dressing) { it.picture.repaint(); lightBay(); } };
     if (!animate || !moves.length) { land(1); settle(); return Promise.resolve(); }
     return tween(300, (k) => land(k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2)).then(settle);
   }
@@ -1495,16 +1534,23 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   // The loose screw lies in its dish and slides to whichever side the phone leans, as far as the rim.
   const SCREW_ROOM = 0.07;
   let screwAt = 0, screwV = 0, screwLean = 0, rolling = false;
+  // Against the rim, with the phone leaning that way: it has nowhere to go, so a phone held at a steady tilt draws nothing.
+  const screwPinned = () => Math.abs(screwAt) >= SCREW_ROOM - 0.0005 && screwLean * screwAt > 0;
   function roll() {
     if (rolling || reduced || !inside) return;
     rolling = true;
     anims.add((dt) => {
       screwV += (screwLean * 1.2 - screwV * 2.5) * dt;
       screwAt += screwV * dt;
-      if (Math.abs(screwAt) >= SCREW_ROOM) { screwAt = SCREW_ROOM * Math.sign(screwAt); if (Math.abs(screwV) > 0.1) emit('works', 'rim'); screwV *= -0.35; }
+      if (Math.abs(screwAt) >= SCREW_ROOM) {
+        screwAt = SCREW_ROOM * Math.sign(screwAt);
+        if (Math.abs(screwV) > 0.1) emit('works', 'rim');
+        screwV *= -0.35;
+        if (Math.abs(screwV) < 0.02 && screwPinned()) screwV = 0; // too slow to bounce: it lies against the rim
+      }
       inside.screw.position.x = PLACES.loose_screw[0] + screwAt;
       inside.screw.rotation.x = screwAt * 45; // it turns over as it goes
-      const still = Math.abs(screwV) < 0.004 && (Math.abs(screwLean) < 0.03 || Math.abs(screwAt) >= SCREW_ROOM - 0.0005);
+      const still = Math.abs(screwV) < 0.004 && (Math.abs(screwLean) < 0.03 || screwPinned());
       if (still || backState !== 'open') rolling = false;
       return rolling;
     });
@@ -1536,12 +1582,17 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     return out;
   }
   // Fingers are blunt: a thing answers a touch anywhere on it, and a small thing a little way round it too.
+  let seen = null; // where each thing is on the canvas: measured once, and again only after a frame has been drawn or the canvas has changed size
   function under(ev, rect) {
+    const frameNow = renderer.info.render.frame;
+    if (!seen || seen.frame !== frameNow || seen.w !== rect.width || seen.h !== rect.height) {
+      seen = { frame: frameNow, w: rect.width, h: rect.height, at: inside.things.map((thing) => { const s = spot(thing.obj, rect); return { thing, x: s.x - rect.left, y: s.y - rect.top, w: s.w, h: s.h }; }) };
+    }
+    const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
     let best = null, score = 1;
-    for (const thing of inside.things) {
-      const s = spot(thing.obj, rect);
-      const d = Math.max(Math.abs(ev.clientX - s.x) / Math.max(22, s.w / 2), Math.abs(ev.clientY - s.y) / Math.max(22, s.h / 2));
-      if (d <= score) { best = thing; score = d; }
+    for (const s of seen.at) {
+      const d = Math.max(Math.abs(x - s.x) / Math.max(22, s.w / 2), Math.abs(y - s.y) / Math.max(22, s.h / 2));
+      if (d <= score) { best = s.thing; score = d; }
     }
     return best;
   }
@@ -1613,9 +1664,12 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
       emit('pull', hand.part);
     }
     const out = hand.home.z + 0.09, at = bayPoint(out);
-    if (!at) return;
-    let u = THREE.MathUtils.clamp(at.x + hand.off[0], -0.5, 0.5), v = THREE.MathUtils.clamp(at.y + hand.off[1], 0.62, 2.02);
-    hand.goal = nearSeat(hand.part, u, v);
+    if (!at) { hand.goal = null; return; }
+    // The part cannot be carried out of the bay, so it is drawn at the edge. Which seat it is over is judged by
+    // where the finger really is: let go outside the bay, it is over nothing and goes home.
+    const fu = at.x + hand.off[0], fv = at.y + hand.off[1];
+    let u = THREE.MathUtils.clamp(fu, -0.5, 0.5), v = THREE.MathUtils.clamp(fv, 0.62, 2.02);
+    hand.goal = nearSeat(hand.part, fu, fv);
     if (hand.goal) { const k = 1 - hand.goal.d / REACH; u += (hand.goal.at[0] - u) * k * 0.7; v += (hand.goal.at[1] + (hand.part === 'lamp' ? 0.07 : 0) - v) * k * 0.5; } // it leans in
     hand.obj.position.set(u, v, out);
     if (hand.part === 'lamp') hang();
@@ -1626,14 +1680,25 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     const released = ev && ev.type === 'pointerup';
     if (gearDrag) { const g = gearDrag; gearDrag = null; if (released && g.swept < 0.2) { if (mode === 'locked') gearTurn(1); else flick(); } return; } // a tap on a gear flicks the handle round
     if (!hand) return;
+    if (released && hand.moved && typeof ev.clientX === 'number') insideMove(ev); // judged by where it is let go, not by the last place it was seen
     const h = hand;
     if (released && !h.moved && h.part === 'cap') { hand = null; return void seatPart('cap', h.name); } // a tap on a spare cap puts it on
     if (released && h.moved && h.goal && !h.goal.wrong) { hand = null; return void seatPart(h.part, h.part === 'lamp' ? h.goal.name : h.name); }
     if (released && h.moved && h.goal) { // the wrong kind of place: it wobbles, pops out, and goes back
-      const from = h.obj.position.clone();
-      return void tween(240, (k) => { h.obj.position.x = from.x + Math.sin(k * Math.PI * 4) * 0.018 * (1 - k); if (h.part === 'lamp') hang(); }).then(() => handHome());
+      const from = h.obj.position.clone(), seats = seating.lamp + seating.cap;
+      hand = null; // out of the hand at once, so no other finger can carry it on while it wobbles
+      return void tween(240, (k) => { if (hand || seats !== seating.lamp + seating.cap) return; h.obj.position.x = from.x + Math.sin(k * Math.PI * 4) * 0.018 * (1 - k); if (h.part === 'lamp') hang(); })
+        .then(() => { if (!hand && seats === seating.lamp + seating.cap) putBack(h.part); });
     }
     handHome(); // let go over nothing, or the finger was lost: it goes back where it was
+  }
+  // Whatever a finger is doing at the back is called off: a part goes home, a key half turned springs back.
+  function dropHold(animate = true) {
+    if (keyDrag) {
+      keyDrag = null;
+      if (inside && backState === 'keyed') { const from = inside.key.rotation.z; if (animate) tween(200, (t) => { if (backState === 'keyed') setKey(from * (1 - t)); }); else setKey(0); }
+    }
+    handHome(animate);
   }
   // Whatever is in the hand goes back where it came from. Nothing was sent, so nothing has changed for anybody.
   function handHome(animate = true) {
@@ -1642,6 +1707,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     if (!hand) return;
     const part = hand.part;
     hand = null;
+    putBack(part, animate);
+  }
+  function putBack(part, animate = true) {
     lampOut = false;
     lampNow();
     lightBay();
@@ -1653,17 +1721,31 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   // page that tells the server, and puts things back with setLook() if the server says no.
   function seatPart(part, value) {
     if (backState !== 'open' || hand || !(part === 'lamp' ? LAMP_COLORS[value] : part === 'cap' && CAPS[value])) return Promise.resolve(false);
-    const from = look[part];
+    const turn = ++seating[part];
+    if (landed[part] === turn - 1) before[part] = look[part]; // nothing of this part is in the air: this is where it starts from
+    const from = before[part];
+    emit('choose', { part, value }); // on its way: the page holds it over whatever else it is told meanwhile
     lampOut = false;
     look = { ...look, [part]: value };
     returnBtn.geometry = CAPS[look.cap];
     lampNow();
-    const obj = part === 'lamp' ? inside.plug : inside.caps[value], axis = part === 'lamp' ? 'y' : 'z', full = obj.scale[axis];
-    return dress(true).then(() => {
+    const obj = part === 'lamp' ? inside.plug : inside.caps[value], axis = part === 'lamp' ? 'y' : 'z';
+    if (obj.userData.full === undefined) obj.userData.full = obj.scale[axis]; // its size at rest, noted before it is ever squashed
+    const full = obj.userData.full;
+    dress(true);
+    const landing = reports.then(dressed); // parts chosen one after another report in the order they were chosen
+    reports = landing;
+    return landing.then(() => {
+      if (turn !== seating[part]) { obj.scale[axis] = full; return false; } // chosen again before this one landed: the later choice is the one that reports
+      landed[part] = turn;
       emit(from === value ? 'home' : 'seat', from === value ? part : { part, value, from }); // home: it went back in where it was
-      return tween(170, (k) => { obj.scale[axis] = full * (1 - 0.18 * Math.sin(k * Math.PI)); }); // it squashes as it seats
-    }).then(() => true);
+      return tween(170, (k) => { obj.scale[axis] = full * (1 - 0.18 * Math.sin(k * Math.PI)); }).then(() => true); // it squashes as it seats
+    });
   }
+  const seating = { lamp: 0, cap: 0 }; // how many times each part has been seated so far
+  let reports = Promise.resolve();
+  const landed = { lamp: 0, cap: 0 }; // the last of those to have landed and been reported
+  const before = {}; // what each part wore before the choices that are still in the air
   // What the machine wears: the lamp's color at rest, and the cap on the coin return. The same for everybody:
   // the page is told by the server, and tells this. A value that is not one of the choices counts as the plain one.
   function setLook(next = {}) {
@@ -1730,9 +1812,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   // machine steps back and turns to the front.
   function closeBack() {
     if (flight) return flight.then(closeBack);
-    if (backState === 'keyed') return during(async () => { await keyOut(); backState = 'shut'; });
+    if (backState === 'keyed') { dropHold(false); return during(async () => { await keyOut(); backState = 'shut'; }); }
     if (backState !== 'open') return Promise.resolve();
-    handHome(false);
+    dropHold(false);
     setInk(false);
     return during(async () => {
       await camTo('shut', 480);
