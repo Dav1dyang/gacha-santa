@@ -18,6 +18,9 @@ with a fireplace, a rocking chair and a tree holds all the gifts of that party, 
 |---|---|---|
 | The room belongs to one party. It is not public. | You | 2026-12-10 |
 | A gift's tag does not say who made it, unless the organizer turns on "show who made it". | You | 2026-12-10 |
+| "Show who made it" works as section 3 describes: the organizer's switch, off to start, and only after the reveal date. Agreed, since people can guess the maker anyway. | You | 2026-12-10 |
+| The first group to use it is your coworkers. After that it is shared publicly, so anyone can run one. | You | 2026-12-10 |
+| Free services only. Nothing here may need a paid plan, for you or for anyone who runs their own copy. | You | 2026-12-10 |
 | The reveal must work from personal links alone, without email. | You (handoff note) | earlier |
 | Email needs your own sending domain and a confirm step before it is used for more than it is today. | You (handoff note) | earlier |
 | Phones: Android only for buzz. iPhone gets none. | You | 2026-12-10 |
@@ -77,7 +80,7 @@ The person pasting is told, right there, who will be able to open it and when.
 | The maker | Their own link and wrap, and who it is for | The same |
 | The person it is for | A wrapped gift with their name on it. Not the link, the name of the gift, or the maker | The link, the name and the line. The maker only if the organizer switched that on |
 | Others in the party | A wrapped gift tagged "For Ben" | The same, and the link once Ben has unwrapped it (question 2). The maker only if switched on |
-| The organizer | The same as others, plus how many gifts are in and which people have not pasted one yet | The same |
+| The organizer | The same as others, plus how many gifts are in. Who is still missing only once all the others are in (question 4) | The same |
 | A stranger with the invite link | Names only, as today. Nothing about gifts | The same |
 
 The server sends a link only to people who are allowed to see it at that moment. It is never in the page
@@ -178,7 +181,7 @@ Slice 1 alone is a complete exchange. Each later slice makes it nicer without ch
 
 | # | Question | My recommendation |
 |---|---|---|
-| 1 | **Who will use it first, and when is their reveal?** I mean the real group of people (friends, family, a team) who will run the first make-something exchange. Their date decides how many slices must be live by then. Christmas is two weeks away. | If it is this Christmas: slices 1 and 2 only, the room after. |
+| 1 | **When is your coworkers' reveal?** (Who is answered: coworkers first, then public.) Their date decides how many slices must be live by then. Christmas is two weeks away. | If it is this Christmas: slices 1 and 2 only, the room after. |
 | 2 | After Ben unwraps his gift, can the others in the party open it too? | **Yes, with the maker told so when pasting.** A room where you may touch only one gift is a sad room. |
 | 3 | When makers are shown, does that also tell Ben who made his before everyone else sees? | **No, everyone at once.** Simpler, and it is the organizer's call either way. |
 | 4 | May the organizer see which people have not pasted a gift yet? | **A count only until everything is in, then names of who is missing.** Names of who has pasted, shown next to gifts that land in the room tagged "For Ben" one by one, would let the organizer pair the first maker with the first tagged gift. The other safe choice is names from the start, with tagged gifts held back until all are in. |

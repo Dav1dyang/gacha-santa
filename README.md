@@ -29,10 +29,11 @@ Organizer extras, all on the organizer desk: budget and exchange day, co-organiz
 | The party address (`adjective-noun-noun-NN`) | About 45 million combinations. It only lets someone see the list of names and join **before** the draw. It never reveals a match. |
 | Who you are | A long random key made when you join, kept in your browser and in your personal link (`...#k=...`). The server stores only its SHA-256 hash. The key sits after the `#`, so browsers do not send it in requests or referrers. |
 | Your parties | The home page lists the parties this browser has joined, with a way back to each. The list is made from the keys already in the browser and is kept nowhere else. "Forget in this browser" removes a party's key from the browser. After that, only your personal link opens it. |
+| One browser, one person | A browser remembers one person for each party, and anyone who opens the party in that browser sees that person's page. On a shared computer, use "Forget in this browser" when you are done, or a private window. Opening a personal link makes the browser that person instead, in place of whoever it remembered for that party. If the server refuses the link's key, the page shows nobody and the browser lets go of that key. A page that is already open stays who it was until it is loaded again, with one exception: forgetting a party closes it in every tab. A page never removes or changes a saved key other than the one it is using. |
 | Who drew whom | Sent only to the person it belongs to, after their key checks out. Organizers see who has opened their capsule, not what was inside. |
 | The one exception | An organizer can make a new personal link for someone who is locked out. Whoever opens that link sees that person's match, and the old link stops working. The page says so at the moment it happens. |
 | Stored data | Party name, optional budget and date, names, optional gift hints. No tracking, no ads, no analytics. |
-| Language | Visitors in Taiwan get the Traditional Chinese page first (the hosting network reports the country; no address is stored). If you switch language by hand, that choice is kept in your browser and in one small cookie, `gs-lang`, holding only the language code. |
+| Language | Visitors in Taiwan, and anyone whose browser asks for Traditional Chinese first, get the Traditional Chinese page first (the hosting network reports the country and the browser sends its language list; neither is stored). If you switch language by hand, that choice is kept in your browser and in one small cookie, `gs-lang`, holding only the language code. |
 | Retention | Every change renews a 60 day expiry, so a party deletes itself 60 days after its last change. The creator can delete it at any time. |
 | Search engines | Party pages send `noindex` and are not in the sitemap. |
 | Abuse | Creating, joining and guessing addresses are rate limited per network (best effort, in memory). A strict Content-Security-Policy allows only this site's own scripts. Everything people type is written to the page as text, never as markup. |
@@ -81,7 +82,7 @@ node tests/e2e.cjs          # in another
 
 The build writes a full page for that language at its path, adds it to the sitemap and the `hreflang` links, and the language button appears by itself. The build fails if a translation is missing a string.
 
-Which language someone sees first: one named in the address, then one they chose by hand before, then one picked by country, then their browser's language, then English. The country rule lives in `vercel.json` (visitors in Taiwan are sent `/zh-tw`). To send another country to another language, copy the three Taiwan rules there with that country's code and that language's path and code.
+Which language someone sees first: one named in the address, then one they chose by hand before, then one the server picked, then their browser's language, then English. The server's rules live in `vercel.json`: visitors in Taiwan are sent `/zh-tw`, and so is a browser whose first language is Traditional Chinese (`zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant`). To send another country or browser language to another language, copy those rules with that country's code or language pattern and that language's path and code.
 
 ## How it is put together
 
@@ -112,4 +113,6 @@ docs/interaction.md   every state of the machine, what each part does, and the e
 
 Built by [David Yang](https://github.com/Dav1dyang) with Claude. Uses three.js (MIT) and qrcode-generator (MIT). Fonts: Fredoka, Nunito and Chiron GoRound TC (SIL Open Font License) from Google Fonts.
 
-No license has been chosen yet, so for now the code is published for reading and learning. Open an issue if you would like to reuse it.
+## License
+
+[MIT](LICENSE). Use it, change it, run your own.

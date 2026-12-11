@@ -237,16 +237,27 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   pages.push(['Taiwan', tw]);
   await tw.goto(base + '/', { waitUntil: 'networkidle' });
   check('a visitor in Taiwan with an English phone gets the Chinese page', tw.url().endsWith('/zh-tw') && (await tw.textContent('h1')).includes('交換禮物抽籤產生器'), tw.url());
-  const twParty = await (await tw.request.get(`${base}/${slug}`)).text();
-  check('and a party link arrives in Chinese too', twParty.includes('lang="zh-Hant-TW"'));
+  const twParty = await tw.request.get(`${base}/${slug}`, { maxRedirects: 0 });
+  check('and a party link arrives in Chinese too', twParty.status() === 200 && /<html[^>]*\slang="zh-Hant-TW"/.test(await twParty.text()));
   await tw.click('[data-set-lang="en"]');
   await tw.goto(base + '/', { waitUntil: 'networkidle' });
   check('after they switch to English by hand, it stays English', tw.url() === base + '/' && (await tw.textContent('h1')).includes('Secret Santa generator'), tw.url());
-  check('on party links as well', (await (await tw.request.get(`${base}/${slug}`)).text()).includes('<html lang="en"'));
+  const twEnParty = await tw.request.get(`${base}/${slug}`, { maxRedirects: 0 });
+  check('on party links as well', twEnParty.status() === 200 && /<html[^>]*\slang="en"/.test(await twEnParty.text()));
   await twCtx.close();
   pages.pop();
-  const usParty = await (await ana.request.get(`${base}/${slug}`)).text();
-  check('everywhere else the first page is English', usParty.includes('<html lang="en"') && (await (await ana.request.get(base + '/', { maxRedirects: 0 })).status()) === 200);
+  // ---------- language by browser: one that asks for Traditional Chinese first gets it from the first byte ----------
+  const ask = (langs, cookie) => ana.request.get(base + '/', { maxRedirects: 0, headers: { 'accept-language': langs, ...(cookie ? { cookie } : {}) } });
+  const pageLang = async (r) => ((await r.text()).match(/<html[^>]*\slang="([^"]+)"/) || [])[1];
+  const sentTo = async (langs, cookie) => { const r = await ask(langs, cookie); return r.status() === 307 ? r.headers().location : r.status() === 200 ? await pageLang(r) : r.status(); };
+  const partyIn = async (langs) => { const r = await ana.request.get(`${base}/${slug}`, { maxRedirects: 0, headers: { 'accept-language': langs } }); return r.status() === 200 ? pageLang(r) : r.status(); };
+  check('a browser set to Traditional Chinese is sent the Chinese page', (await sentTo('zh-TW,zh;q=0.9,en-US;q=0.8')) === '/zh-tw' && (await sentTo('zh-HK')) === '/zh-tw' && (await sentTo('zh-MO,en;q=0.5')) === '/zh-tw' && (await sentTo('zh-Hant')) === '/zh-tw' && (await sentTo('zh-Hant-TW,zh-Hant;q=0.9')) === '/zh-tw' && (await sentTo('zh-tw')) === '/zh-tw' && (await sentTo('zh-TW ;q=1, en;q=0.5')) === '/zh-tw');
+  check('a browser that only lists it second stays in English', (await sentTo('en-US,zh-TW;q=0.9')) === 'en' && (await sentTo('ja,en;q=0.8')) === 'en' && (await sentTo('zh-Mong')) === 'en' && (await sentTo('zh-CN,zh;q=0.9')) === 'en');
+  check('and a choice made by hand still wins over the browser', (await sentTo('zh-TW,zh;q=0.9', 'gs-lang=en')) === 'en');
+  check('party links arrive in Chinese for that browser too, and in English for one that lists it second', (await partyIn('zh-TW,zh;q=0.9')) === 'zh-Hant-TW' && (await partyIn('en-US,zh-TW;q=0.9')) === 'en');
+  const usHome = await ana.request.get(base + '/', { maxRedirects: 0 });
+  const usParty = await ana.request.get(`${base}/${slug}`, { maxRedirects: 0 });
+  check('everywhere else the first page is English', usHome.status() === 200 && (await pageLang(usHome)) === 'en' && usParty.status() === 200 && (await pageLang(usParty)) === 'en');
 
   // ---------- the parties a device has joined ----------
   // A browser from before the list existed holds only a key per party and a note of the last one it opened.
@@ -341,15 +352,54 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await dee.waitForFunction(() => document.querySelector('#roster .tag') && !document.querySelector('#roster .tag.me'), null, { timeout: 20000 });
   check('forgetting a party in one tab closes it in the others', await dee.evaluate((id) => !localStorage.getItem('gs:' + id), here));
 
-  // an old or mistyped personal link is only tried: it never costs this browser the key that works
+  // ---------- personal links in a browser that already remembers someone ----------
+  // A personal link becomes this browser's key at once, as it always has.
   const anaParty = new URL(ana.url()).pathname.slice(1) || new URL(ana.url()).searchParams.get('p');
-  const anaKey = () => ana.evaluate((id) => localStorage.getItem('gs:' + id), anaParty);
-  const goodKey = await anaKey();
-  const stale = await ana.context().newPage();
-  await stale.goto(ana.url().split('#')[0] + '#k=pzzzz.nope', { waitUntil: 'networkidle' });
-  await stale.waitForSelector('#roster .tag.me', { timeout: 20000 });
-  check('a bad personal link does not replace the key that works', goodKey && (await anaKey()) === goodKey && !stale.url().includes('#k='));
-  await stale.close();
+  const anaOwn = await ana.evaluate((id) => localStorage.getItem('gs:' + id), anaParty);
+  const anaWho = (await ana.textContent('#main .who')).trim();
+  const bens = JSON.parse(await ben.evaluate((id) => localStorage.getItem('gs:' + id), anaParty));
+  const bensWho = (await ben.textContent('#main .who')).trim();
+  const openLink = async (key) => {
+    const fresh = await ana.context().newPage();
+    await fresh.goto(`${ana.url().split('#')[0]}#k=${key}`, { waitUntil: 'networkidle' });
+    await fresh.waitForSelector('#roster .tag', { timeout: 20000 });
+    return fresh;
+  };
+  const slotOf = (page) => page.evaluate((id) => JSON.parse(localStorage.getItem('gs:' + id)), anaParty);
+  let linked = await openLink(`${bens.pid}.${bens.token}`);
+  await linked.waitForSelector('#main .who', { timeout: 20000 });
+  check("someone else's personal link opens their own capsule, never the remembered person's",
+    bensWho !== anaWho && (await linked.textContent('#main .who')).trim() === bensWho && (await linked.textContent('#roster .tag.me')).includes('Ben') && !(await linked.isVisible('#host')) && !linked.url().includes('#k='),
+    `${await linked.textContent('#main .who')} | ${bensWho} | ${anaWho}`);
+  const nowKept = await slotOf(linked);
+  check('and it is now the key this browser remembers', nowKept && nowKept.pid === bens.pid && nowKept.token === bens.token);
+  await ana.waitForTimeout(800); // long enough for the other tab's change to reach this one
+  check('the page that was already open stays who it was',
+    (await ana.textContent('#roster .tag.me')).includes('Ana') && (await ana.textContent('#main .who')).trim() === anaWho && (await ana.isVisible('#host')),
+    `${await ana.textContent('#roster .tag.me')} | ${await ana.textContent('#main .who')}`);
+  await linked.close();
+  // while it stays, it does not write over what the browser now holds for the other person
+  await ana.evaluate((id) => { const all = JSON.parse(localStorage.getItem('gs:list') || '{}'); delete all[id]; localStorage.setItem('gs:list', JSON.stringify(all)); }, anaParty);
+  const answered = ana.waitForResponse((r) => r.url().includes('/api/santa') && r.request().method() === 'POST', { timeout: 20000 });
+  await ana.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await answered;
+  await ana.waitForTimeout(400);
+  const untouched = await ana.evaluate((id) => [id in JSON.parse(localStorage.getItem('gs:list') || '{}'), JSON.parse(localStorage.getItem('gs:' + id)).pid], anaParty);
+  check('and it leaves alone what the browser now remembers for the other person', untouched[0] === false && untouched[1] === bens.pid, JSON.stringify(untouched));
+  // a link that does not work: the browser lets go of the key it was given, and the page shows nobody
+  await ana.evaluate(([id, v]) => localStorage.setItem('gs:' + id, v), [anaParty, anaOwn]);
+  linked = await openLink('pzzzz.nope');
+  await linked.waitForFunction((id) => !localStorage.getItem('gs:' + id), anaParty, { timeout: 20000 });
+  check('a personal link that does not work opens nobody\'s capsule or desk',
+    (await linked.locator('#roster .tag.me').count()) === 0 && (await linked.locator('#main .who').count()) === 0 && !(await linked.isVisible('#host')) && !linked.url().includes('#k='));
+  await linked.close();
+  // the browser no longer remembers anyone for this party, so the page that was open lets go as well
+  await ana.waitForFunction(() => document.querySelector('#roster .tag') && !document.querySelector('#roster .tag.me') && !document.querySelector('#main .who'), null, { timeout: 20000 });
+  check('and once the browser remembers nobody, the page that was open shows nobody', !(await ana.isVisible('#host')));
+  // put Ana's key back for the checks below, the way opening her own link would
+  await ana.evaluate(([id, v]) => localStorage.setItem('gs:' + id, v), [anaParty, anaOwn]);
+  await ana.reload({ waitUntil: 'networkidle' });
+  await ana.waitForSelector('#host:not([hidden])', { timeout: 20000 });
   await ana.bringToFront();
 
   // ---------- deleting ----------
