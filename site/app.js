@@ -56,7 +56,7 @@ const store = {
 const SLUG = /^[a-z]{2,10}(-[a-z]{2,10}){2}-[0-9]{2}$/;
 const OLD_ID = /^[a-z0-9]{6,16}$/;
 const partyPath = (id) => (SLUG.test(id) ? `/${id}` : `/?p=${id}`);
-const S = { p: null, creds: null, data: null, missing: false, offline: false, rescue: null, emailed: null, prevStatus: null };
+const S = { p: null, creds: null, trial: null, data: null, missing: false, offline: false, rescue: null, emailed: null, prevStatus: null };
 const inviteLink = () => location.origin + partyPath(S.p);
 const myLink = () => (S.creds ? `${inviteLink()}#k=${S.creds.pid}.${S.creds.token}` : '');
 GS.isHome = () => !S.p;
@@ -242,7 +242,7 @@ function apply(data, force) {
   if (data.authFailed) {
     // Only the key that was just refused is thrown away. A different one in storage came from another tab.
     const kept = store.get('gs:' + S.p);
-    if (!kept || !S.creds || sameKey(kept, S.creds)) forget(S.p);
+    if (!kept || sameKey(kept, S.creds)) forget(S.p);
     S.creds = null;
   }
   else if (data.me) jot(S.p, { title: data.party.title, at: Math.max(OPENED, (notes()[S.p] || {}).at || 0), s: stage(data) });
@@ -350,7 +350,14 @@ function partyRow(p) {
       h('span', { class: 'note', id: 'ask-' + p.id }, t(P.host[p.id] === true ? 'parties.forget.ask.host' : P.host[p.id] === false ? 'parties.forget.ask' : 'parties.forget.ask.unknown', { title })),
       h('button', {
         class: 'btn small go', type: 'button', 'aria-describedby': 'ask-' + p.id,
-        onclick: () => { forget(p.id); buzz('gone'); P.ask = null; renderParties(); focusAfterForget(); },
+        onclick: () => {
+          // The question was asked about one key. If another tab has swapped it since, ask again instead.
+          const same = sameKey(store.get('gs:' + p.id), p.creds);
+          if (same) { forget(p.id); buzz('gone'); } else delete P.host[p.id];
+          P.ask = null;
+          renderParties();
+          focusAfterForget();
+        },
       }, t('parties.forget.yes')),
       h('button', { class: 'link', type: 'button', onclick: () => ask(false) }, t('cancel'))) : null);
 }
@@ -651,15 +658,16 @@ const isHomePath = GS.langs.some((l) => trimPath(l.path) === trimPath(location.p
 if (seg.length === 1 && SLUG.test(seg[0])) S.p = seg[0];
 else if (q) { if (OLD_ID.test(q) || SLUG.test(q)) S.p = q; else { S.p = 'x'; S.missing = true; } }
 else if (!isHomePath) { S.p = 'x'; S.missing = true; } // any other address is a mistyped party link
+const stripKey = () => history.replaceState(null, '', location.pathname + location.search);
 const k = location.hash.match(/^#k=(p[a-z0-9]+)[.]([A-Za-z0-9_-]+)$/);
 if (S.p && k) {
   S.creds = { pid: k[1], token: k[2] };
   // A key from a link is only a candidate. If this browser already holds a different key for the party, that one
   // stays put until the server has accepted the new one, so an old or mistyped link cannot lock anyone out.
+  // While that is being asked the key stays in the address, so reloading the page asks again.
   const kept = store.get('gs:' + S.p);
-  if (!kept || sameKey(kept, S.creds)) store.set('gs:' + S.p, S.creds);
-  else S.trial = true;
-  history.replaceState(null, '', location.pathname + location.search);
+  if (!kept || sameKey(kept, S.creds)) { store.set('gs:' + S.p, S.creds); stripKey(); }
+  else S.trial = { from: kept };
 } else if (S.p) {
   S.creds = store.get('gs:' + S.p);
 }
@@ -669,16 +677,35 @@ async function refresh() {
   try {
     const used = S.creds;
     const out = await api('state');
+    if (S.creds !== used) return; // an answer about a key this page has since let go of says nothing about who is here now
     S.offline = false;
-    // The server turned this key down. If another tab has saved a newer key meanwhile (a fresh personal link),
-    // that one is kept and tried; only the very key that was refused is ever thrown away.
     const kept = store.get('gs:' + S.p);
-    if (out.authFailed && kept && !sameKey(kept, used)) { S.creds = kept; S.trial = false; return refresh(); }
-    if (S.trial && out.me) { S.trial = false; store.set('gs:' + S.p, S.creds); } // the link's key works: now it is this browser's key
+    if (S.trial) {
+      // The server has answered about the key that came in the link.
+      const from = S.trial.from;
+      S.trial = null;
+      stripKey();
+      if (out.me) {
+        // It works, so it becomes this browser's key, unless the saved one changed while we asked.
+        if (sameKey(kept, from)) store.set('gs:' + S.p, S.creds);
+      } else if (out.authFailed && from.pid === used.pid) {
+        // It is this same person's older link. Carry on with the key that works.
+        S.creds = from;
+        return refresh();
+      } else if (out.authFailed) {
+        // It is some other person's link and it does not work. The saved key is left alone, and this page shows
+        // nobody's capsule: opening the saved person's page instead would show the wrong person someone's match.
+        S.creds = null;
+      }
+    } else if (out.authFailed && kept && kept.pid === used.pid && !sameKey(kept, used)) {
+      // The server turned this key down, and another tab has since saved a newer key for the same person.
+      S.creds = kept;
+      return refresh();
+    }
     apply(out);
   } catch (e) {
     // Only the server saying "no such party" drops the key. A bad connection never does.
-    if (e.code === 'no_party') { S.missing = true; S.data = null; forget(S.p); render(true); }
+    if (e.code === 'no_party') { if (S.trial) { S.trial = null; stripKey(); } S.missing = true; S.data = null; forget(S.p); render(true); }
     else if (!S.data) { S.offline = true; render(); }
   }
 }
@@ -690,18 +717,25 @@ if (!S.p) checkParties();
 addEventListener('pageshow', (e) => {
   if (!e.persisted) return;
   if (!S.p) { renderParties(); checkParties(); }
-  else if (!S.missing && !S.trial && !sameKey(store.get('gs:' + S.p), S.creds) && (S.creds || store.get('gs:' + S.p))) location.reload(); // the key changed while this page was put away
+  else keyMoved(); // the key may have changed while this page was put away
 });
-// "Forget in this browser" means every tab. A party page whose key was removed in another tab starts over without
-// it, so nothing private stays on screen. A different key saved elsewhere means a different person, so the page
-// starts over as them instead of carrying on with half of each. A home page redraws its list.
+// What a change to this party's saved key means for a page that is already showing someone.
+// "Forget in this browser" means every tab: when the key is gone, the page starts over without it, so nothing
+// private stays on screen. A newer key for the same person (a fresh personal link) is picked up the same way.
+// A different person's key changes nothing here: a page never turns from one person into another by itself.
+function keyMoved() {
+  if (S.missing || S.trial || !S.creds) return;
+  const now = store.get('gs:' + S.p);
+  if (!now || (now.pid === S.creds.pid && now.token !== S.creds.token)) location.reload();
+}
 addEventListener('storage', (e) => {
   if (!e.key || !e.key.startsWith('gs:')) return;
-  if (!S.p) return renderParties();
-  if (e.key !== 'gs:' + S.p) return renderOthers();
-  if (S.missing || S.trial) return;
-  const now = store.get(e.key);
-  if (now ? !sameKey(now, S.creds) : S.creds) location.reload();
+  if (S.p) return e.key === 'gs:' + S.p ? keyMoved() : renderOthers();
+  // Home page. A party's key changed in another tab: what this page knew about that key (organizer or not, a
+  // forget question half answered) no longer holds.
+  const id = e.key.slice(3);
+  if (id !== 'list') { delete P.host[id]; if (P.ask === id) P.ask = null; }
+  renderParties();
 });
 // Poll briskly while someone is around, then back off so an idle tab costs almost nothing.
 let tick = 0;

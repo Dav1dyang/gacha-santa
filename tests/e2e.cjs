@@ -238,7 +238,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await tw.goto(base + '/', { waitUntil: 'networkidle' });
   check('a visitor in Taiwan with an English phone gets the Chinese page', tw.url().endsWith('/zh-tw') && (await tw.textContent('h1')).includes('交換禮物抽籤產生器'), tw.url());
   const twParty = await (await tw.request.get(`${base}/${slug}`)).text();
-  check('and a party link arrives in Chinese too', twParty.includes('lang="zh-Hant-TW"'));
+  check('and a party link arrives in Chinese too', /<html[^>]*\slang="zh-Hant-TW"/.test(twParty));
   await tw.click('[data-set-lang="en"]');
   await tw.goto(base + '/', { waitUntil: 'networkidle' });
   check('after they switch to English by hand, it stays English', tw.url() === base + '/' && (await tw.textContent('h1')).includes('Secret Santa generator'), tw.url());
@@ -247,12 +247,13 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   pages.pop();
   // ---------- language by browser: one that asks for Traditional Chinese first gets it from the first byte ----------
   const ask = (langs, cookie) => ana.request.get(base + '/', { maxRedirects: 0, headers: { 'accept-language': langs, ...(cookie ? { cookie } : {}) } });
-  const sentTo = async (langs, cookie) => { const r = await ask(langs, cookie); return r.status() === 307 ? r.headers().location : r.status(); };
-  check('a browser set to Traditional Chinese is sent the Chinese page', (await sentTo('zh-TW,zh;q=0.9,en-US;q=0.8')) === '/zh-tw' && (await sentTo('zh-HK')) === '/zh-tw' && (await sentTo('zh-Hant-TW,zh-Hant;q=0.9')) === '/zh-tw' && (await sentTo('zh-tw')) === '/zh-tw');
-  check('a browser that only lists it second stays in English', (await sentTo('en-US,en;q=0.9,zh-TW;q=0.8')) === 200 && (await sentTo('ja,en;q=0.8')) === 200);
-  check('and a choice made by hand still wins over the browser', (await sentTo('zh-TW,zh;q=0.9', 'gs-lang=en')) === 200);
-  const zhParty = await (await ana.request.get(`${base}/${slug}`, { headers: { 'accept-language': 'zh-TW,zh;q=0.9' } })).text();
-  check('party links arrive in Chinese for that browser too', zhParty.includes('lang="zh-Hant-TW"'));
+  const sentTo = async (langs, cookie) => { const r = await ask(langs, cookie); return r.status() === 307 ? r.headers().location : r.status() === 200 && /<html[^>]*\slang="en"/.test(await r.text()) ? 'en' : r.status(); };
+  const pageLang = async (r) => ((await r.text()).match(/<html[^>]*\slang="([^"]+)"/) || [])[1];
+  check('a browser set to Traditional Chinese is sent the Chinese page', (await sentTo('zh-TW,zh;q=0.9,en-US;q=0.8')) === '/zh-tw' && (await sentTo('zh-HK')) === '/zh-tw' && (await sentTo('zh-MO,en;q=0.5')) === '/zh-tw' && (await sentTo('zh-Hant-TW,zh-Hant;q=0.9')) === '/zh-tw' && (await sentTo('zh-tw')) === '/zh-tw');
+  check('a browser that only lists it second stays in English', (await sentTo('en-US,zh-TW;q=0.9')) === 'en' && (await sentTo('ja,en;q=0.8')) === 'en' && (await sentTo('zh-Mong')) === 'en');
+  check('and a choice made by hand still wins over the browser', (await sentTo('zh-TW,zh;q=0.9', 'gs-lang=en')) === 'en');
+  const zhParty = await ana.request.get(`${base}/${slug}`, { maxRedirects: 0, headers: { 'accept-language': 'zh-TW,zh;q=0.9' } });
+  check('party links arrive in Chinese for that browser too', zhParty.status() === 200 && (await pageLang(zhParty)) === 'zh-Hant-TW' && (await pageLang(await ana.request.get(`${base}/${slug}`, { maxRedirects: 0, headers: { 'accept-language': 'en-US,zh-TW;q=0.9' } }))) === 'en');
   const usParty = await (await ana.request.get(`${base}/${slug}`)).text();
   check('everywhere else the first page is English', usParty.includes('<html lang="en"') && (await (await ana.request.get(base + '/', { maxRedirects: 0 })).status()) === 200);
 
@@ -349,15 +350,34 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   await dee.waitForFunction(() => document.querySelector('#roster .tag') && !document.querySelector('#roster .tag.me'), null, { timeout: 20000 });
   check('forgetting a party in one tab closes it in the others', await dee.evaluate((id) => !localStorage.getItem('gs:' + id), here));
 
-  // an old or mistyped personal link is only tried: it never costs this browser the key that works
+  // a key that arrives in a link is only tried, and a page never turns from one person into another by itself
   const anaParty = new URL(ana.url()).pathname.slice(1) || new URL(ana.url()).searchParams.get('p');
   const anaKey = () => ana.evaluate((id) => localStorage.getItem('gs:' + id), anaParty);
   const goodKey = await anaKey();
-  const stale = await ana.context().newPage();
-  await stale.goto(ana.url().split('#')[0] + '#k=pzzzz.nope', { waitUntil: 'networkidle' });
-  await stale.waitForSelector('#roster .tag.me', { timeout: 20000 });
-  check('a bad personal link does not replace the key that works', goodKey && (await anaKey()) === goodKey && !stale.url().includes('#k='));
-  await stale.close();
+  const anaCreds = JSON.parse(goodKey);
+  const openLink = async (key) => {
+    const fresh = await ana.context().newPage();
+    await fresh.goto(`${ana.url().split('#')[0]}#k=${key}`, { waitUntil: 'networkidle' });
+    await fresh.waitForSelector('#roster .tag', { timeout: 20000 });
+    await fresh.waitForFunction(() => !location.hash, null, { timeout: 20000 });
+    return fresh;
+  };
+  let linkPage = await openLink('pzzzz.nope');
+  check("someone else's dead link leaves the saved key alone and opens nobody's capsule", (await anaKey()) === goodKey && (await linkPage.locator('#roster .tag.me').count()) === 0);
+  await linkPage.close();
+  linkPage = await openLink(`${anaCreds.pid}.anoldtoken`);
+  await linkPage.waitForSelector('#roster .tag.me', { timeout: 20000 });
+  check('your own older link still gets you in, with the key that works', (await anaKey()) === goodKey);
+  await linkPage.close();
+  const bens = JSON.parse(await ben.evaluate((id) => localStorage.getItem('gs:' + id), anaParty));
+  linkPage = await openLink(`${bens.pid}.${bens.token}`);
+  await linkPage.waitForSelector('#roster .tag.me', { timeout: 20000 });
+  await ana.waitForTimeout(400);
+  check("someone else's working link becomes the saved key, and the page already open stays who it was",
+    JSON.parse(await anaKey()).pid === bens.pid && (await linkPage.textContent('#roster .tag.me')).includes('Ben') && (await ana.textContent('#roster .tag.me')).includes('Ana'),
+    `${await linkPage.textContent('#roster .tag.me')} | ${await ana.textContent('#roster .tag.me')}`);
+  await linkPage.close();
+  await ana.evaluate(([id, v]) => localStorage.setItem('gs:' + id, v), [anaParty, goodKey]);
   await ana.bringToFront();
 
   // ---------- deleting ----------
