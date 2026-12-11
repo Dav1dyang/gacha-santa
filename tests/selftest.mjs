@@ -165,23 +165,31 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const SEC = 1e3, MIN = 60e3, HOUR = 36e5, DAY = 864e5;
   const LAMPS = ['off', 'amber', 'pink', 'periwinkle', 'butter'];
   const CAPS = ['dome', 'star', 'heart', 'square', 'dish'];
-  const LOOK_CACHE = 'public, max-age=0, s-maxage=43200, stale-while-revalidate=600';
+  const LOOK_CACHE = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=600';
+  const BOARD_CACHE = 'public, max-age=0, s-maxage=20, stale-while-revalidate=120';
   const set = (ip, part, value) => call('POST', { ip, body: { action: 'look', part, value } });
   const look = () => call('GET', { url: '/api/santa?look=1' });
   const lookNow = async () => (await look()).data;
 
   const first = await look();
   check('the machine starts with its lamp off and a dome cap', first.status === 200 && same(first.data, { lamp: 'off', cap: 'dome' }));
-  check('the network keeps the look for hours and the browser does not keep it', first.headers['cache-control'] === LOOK_CACHE);
+  check('the network keeps the look for a day and the browser does not keep it', first.headers['cache-control'] === LOOK_CACHE);
   check('one read of the look is one read of storage', (await touches(look)) === 1);
   const odd = await call('GET', { url: '/api/santa?look=1&x=7' });
   let oddOnes = odd.status === 400 && odd.data.error.code === 'bad_request' && odd.headers['cache-control'] === 'no-store';
+  // Every one of these would otherwise be a copy of its own at the network, or no copy at all.
+  const spellings = ['look=1&x=7', 'look=2', 'look=', 'look', 'look=%31', '%6cook=1', 'look=1&', '&look=1', 'look=1&look=1',
+    'look=1&door=1', 'door=1&look=1', 'wall=1&look=1', 'look=1&wall=1', 'selftest=local&look=1'].map((q) => ({ url: `/api/santa?${q}` }));
   const untouched = await touches(async () => {
-    for (const ask of [{ url: '/api/santa?look=1&x=7' }, { url: '/api/santa?look=2' }, { url: '/api/santa?look=' }, { url: '/api/santa?look' }, { query: { look: ['1', '1'] } }]) {
-      oddOnes = oddOnes && (await call('GET', ask)).status === 400;
+    for (const ask of [...spellings, { query: { look: ['1', '1'] } }, { query: { look: '1', door: '1' } }, { url: '/api/santa?look=1', headers: { authorization: 'Bearer anything' } }]) {
+      const r = await call('GET', ask);
+      oddOnes = oddOnes && r.status === 400 && r.data.error.code === 'bad_request' && r.headers['cache-control'] === 'no-store';
     }
   });
-  check('an address with more or other words in it is refused, and storage is not read for it', oddOnes && untouched === 0);
+  check('an address with look in it is answered in its one plain spelling only, and storage is not read for the rest', oddOnes && untouched === 0);
+  const plainBoard = await call('GET', { url: '/api/santa?wall=1' });
+  const plainDoor = await call('GET', { url: '/api/santa?door=1' });
+  check('the board is still answered at its own addresses', same(plainBoard.data, { notes: [] }) && plainBoard.headers['cache-control'] === BOARD_CACHE && same(plainDoor.data, { notes: [] }) && plainDoor.headers['cache-control'] === BOARD_CACHE);
 
   // The allowed values, and nothing else.
   let all = true;
@@ -272,12 +280,24 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   await set('198.51.107.1', 'lamp', 'pink');
   later(30 * DAY);
   await set('198.51.107.2', 'cap', 'star');
-  later(59 * DAY);
-  check('a change to one setting keeps both for another 60 days', same(await lookNow(), { lamp: 'pink', cap: 'star' }));
-  later(DAY - HOUR);
-  const lastHour = Number(/s-maxage=([0-9]+)/.exec((await look()).headers['cache-control'])[1]);
-  check('near the end the network is told to keep its copy only as long as the look has left', lastHour > 3590 && lastHour <= 3600);
-  later(HOUR);
+  later(58 * DAY);
+  const twoDaysLeft = await look();
+  check('a change to one setting keeps both for another 60 days', same(twoDaysLeft.data, { lamp: 'pink', cap: 'star' }) && twoDaysLeft.headers['cache-control'] === LOOK_CACHE);
+  // No copy at the network may outlive the look: what it may keep, and what it may hand out while it fetches a
+  // new one, together never run past the 60 days.
+  const keptFor = async () => (await look()).headers['cache-control'];
+  later(DAY - 5 * MIN);
+  const dayAndFiveMinutes = await keptFor();
+  later(5 * MIN + 23 * HOUR);
+  const anHour = await keptFor();
+  later(HOUR - 1500);
+  const aSecondAndAHalf = await keptFor();
+  later(SEC);
+  const lastSecond = await look();
+  check('near the end the network may keep its copy only for as long as the look has left', dayAndFiveMinutes === 'public, max-age=0, s-maxage=86400, stale-while-revalidate=300'
+    && anHour === 'public, max-age=0, s-maxage=3600' && aSecondAndAHalf === 'public, max-age=0, s-maxage=1');
+  check('and in its last second not at all', same(lastSecond.data, { lamp: 'pink', cap: 'star' }) && lastSecond.headers['cache-control'] === 'no-store' && !('vercel-cache-tag' in lastSecond.headers));
+  later(SEC / 2);
   const lapsed = await look();
   check('60 days after the last change both are back to the defaults', same(lapsed.data, { lamp: 'off', cap: 'dome' }) && lapsed.headers['cache-control'] === LOOK_CACHE);
   check('a choice made after that does not bring the old one back', same((await set('198.51.107.3', 'cap', 'heart')).data, { lamp: 'off', cap: 'heart' }));

@@ -557,12 +557,12 @@ const LOOK = {
 }; // the first of each list is the default
 const LOOK_GAP = 5e3; // the whole site takes one change every five seconds
 const LOOK_KEEP = KEEP_DAYS * 864e5; // both go back to the defaults this long after the last change to either
-const LOOK_FRESH = 12 * 3600; // seconds the network may hand out its copy of the read before asking storage again
+const LOOK_FRESH = 24 * 3600; // seconds the network may hand out its copy of the read before asking storage again
 const LOOK_STALE = 600; // and for this long after that, while it fetches a new copy in the background
 const LOOK_TAG = 'gs-look'; // the name the network files its copies of the read under
 // After a change, tell the network to drop its copies, so the next page to ask gets the new look. This is a
 // courtesy and not a promise: if it fails, or the change came through another environment, a copy lives out its
-// 12 hours. A change that is already stored is never undone or refused because of it.
+// day and ten minutes. A change that is already stored is never undone or refused because of it.
 async function lookChanged() {
   try {
     await dangerouslyDeleteByTag(LOOK_TAG);
@@ -582,14 +582,18 @@ function keepLook(wall, look, now) {
 }
 const lookAnswer = (look) => ({ lamp: look.lamp, cap: look.cap, ...(look.pin ? { pinned: true } : {}) });
 // What every visitor's page asks for: the two words. While the board is closed (WALL_OFF=1) they are the
-// defaults, and storage is not read. "fresh" is how long the network may keep the answer.
+// defaults, and storage is not read. "fresh" and "stale" are the seconds the network may keep the answer, and
+// may go on handing it out while it fetches a new one.
 async function lookView() {
-  if (wallOff()) return { answer: { lamp: LOOK.lamp[0], cap: LOOK.cap[0], off: true }, fresh: LOOK_FRESH };
-  const now = Date.now();
-  const look = lookOf((await readWall()).data, now);
-  // Never promise the network a copy for longer than the look has left before it goes back to the defaults.
-  const left = look.at ? Math.ceil((look.at + LOOK_KEEP - now) / 1000) : LOOK_FRESH;
-  return { answer: lookAnswer(look), fresh: Math.max(1, Math.min(LOOK_FRESH, left)) };
+  if (wallOff()) return { answer: { lamp: LOOK.lamp[0], cap: LOOK.cap[0], off: true }, fresh: LOOK_FRESH, stale: LOOK_STALE };
+  const wall = (await readWall()).data;
+  const now = Date.now(); // read after storage has answered, so a slow read cannot make the answer look newer than it is
+  const look = lookOf(wall, now);
+  // No copy may outlive the look: the two together never run past the moment it goes back to the defaults. In
+  // its last second the answer is not kept at all.
+  const left = look.at ? Math.floor((look.at + LOOK_KEEP - now) / 1000) : Infinity;
+  const fresh = Math.min(LOOK_FRESH, left);
+  return { answer: lookAnswer(look), fresh, stale: Math.min(LOOK_STALE, left - fresh) };
 }
 // Plug the lamp wire into another color, or seat another cap. One setting per request; the last one in stands.
 actions.look = async (b, ctx) => {
@@ -717,26 +721,35 @@ export default async function handler(req, res) {
   const origin = `${host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https'}://${host}`;
   try {
     if (req.method === 'GET') {
+      const asked = req.query || {};
+      if (Object.hasOwn(asked, 'look')) {
+        // Every visitor's page asks this, so the network keeps the answer for a day and storage is read rarely.
+        // An address with "look" in it is answered only in its one plain spelling, and this is settled before
+        // anything else is looked at. Any other spelling would be one more copy at the network and one more read
+        // of storage, and so would a request the network never keeps a copy for (one that carries a login).
+        // This keeps mistakes and stray links from costing reads. It does not stop somebody who means to.
+        const sent = typeof req.url === 'string' && req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : null;
+        if (asked.look !== '1' || Object.keys(asked).length !== 1 || (sent !== null && sent !== 'look=1') || req.headers.authorization) {
+          fail(400, 'bad_request', 'Ask for ?look=1 and nothing else.');
+        }
+        const { answer, fresh, stale } = await lookView();
+        // Set only now, after storage answered: an error must never be kept by the network for a day.
+        if (fresh >= 1) {
+          res.setHeader('Cache-Control', `public, max-age=0, s-maxage=${fresh}${stale >= 1 ? `, stale-while-revalidate=${stale}` : ''}`);
+          res.setHeader('Vercel-Cache-Tag', LOOK_TAG);
+        }
+        return res.status(200).json(answer);
+      }
       // A maintainer check: plays a whole party against real storage and cleans up. Needs the SELFTEST_KEY.
-      const code = req.query && req.query.selftest;
+      const code = asked.selftest;
       if (typeof code === 'string' && process.env.SELFTEST_KEY && sameSecret(code, process.env.SELFTEST_KEY)) {
         return res.status(200).json(await selfTest(origin));
       }
-      if (req.query && (req.query.wall || req.query.door)) {
+      if (asked.wall || asked.door) {
         // Everyone gets the same board, so the network can hand out a copy for a few seconds instead of asking storage each time.
         // (?door=1 is the same read under the name a page built for the door uses.)
         res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=20, stale-while-revalidate=120');
         return res.status(200).json(await wallView());
-      }
-      if (req.query && Object.hasOwn(req.query, 'look')) {
-        // Every visitor's page asks this, so the network keeps the answer for hours and storage is read rarely.
-        // Only the exact address is answered: extra words in it would each be a new copy and a new read.
-        if (req.query.look !== '1' || Object.keys(req.query).length !== 1) fail(400, 'bad_request', 'Ask for ?look=1 and nothing else.');
-        const { answer, fresh } = await lookView();
-        // Set only now, after storage answered: an error must never be kept by the network for hours.
-        res.setHeader('Cache-Control', `public, max-age=0, s-maxage=${fresh}, stale-while-revalidate=${LOOK_STALE}`);
-        res.setHeader('Vercel-Cache-Tag', LOOK_TAG);
-        return res.status(200).json(answer);
       }
       return res.status(200).json({ ok: true, service: 'gacha-santa', storage: storageKind(), email: emailEnabled() });
     }
