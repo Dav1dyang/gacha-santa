@@ -17,13 +17,18 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // built, so the still picture stays up instead of the machine failing halfway through a reveal.
 export const SHAPES = [
   'body', 'feet', 'chamber', 'lining', 'bin_floor', 'flats', 'trim_cream', 'trim_coral', 'clear_trim', 'card_paper', 'slip_paper', 'screws',
-  'lamp_seat', 'lamp', 'funnel', 'return_btn',
+  'lamp_seat', 'lamp', 'funnel', 'return_btn', 'cap_star', 'cap_heart', 'cap_square', 'cap_dish', 'service_door', 'service_trim', 'service_paper',
   'lock', 'lock_keyhole', 'shell_glass', 'shell_beads', 'shell_cheek', 'hat_cone', 'hat_trim', 'door_flap', 'door_pull',
   'dial_knob', 'dial_grip', 'dial_glow', 'coin',
   'capsule_base', 'capsule_lid', 'capsule_roll', 'capsule_hero_base', 'capsule_hero_lid', 'capsule_hero_roll', 'capsule_pen',
 ];
+// WORKS names the shapes behind the service door. They come in a second file, /works.glb, which nobody
+// fetches until a door is about to open. Like the first, it is refused whole if it lacks a shape.
+export const WORKS = ['bay_liner', 'bay_fittings', 'bay_bulb', 'socket', 'plug', 'lamp_wire', 'gear_big', 'gear_mid', 'gear_small', 'pawl', 'bell', 'loose_screw', 'latch', 'key', 'key_ring'];
 const shapes = new Map();
-export async function loadModels(bytes) {
+export const loadModels = (bytes) => readShapes(bytes, SHAPES, 'models.glb');
+export const loadWorks = (bytes) => readShapes(bytes, WORKS, 'works.glb');
+async function readShapes(bytes, names, file) {
   const gltf = await new GLTFLoader().parseAsync(bytes, '');
   const p = new THREE.Vector3();
   const found = new Map();
@@ -45,11 +50,11 @@ export async function loadModels(bytes) {
     }
     found.set(node.name.replace(/^GS_/, ''), node.geometry);
   });
-  const missing = SHAPES.filter((name) => !found.has(name));
-  if (missing.length) throw new Error(`models.glb lacks ${missing.join(', ')}`);
-  for (const name of SHAPES) shapes.set(name, found.get(name));
+  const missing = names.filter((name) => !found.has(name));
+  if (missing.length) throw new Error(`${file} lacks ${missing.join(', ')}`);
+  for (const name of names) shapes.set(name, found.get(name));
 }
-const shape = (name) => { const geo = shapes.get(name); if (!geo) throw new Error(`models.glb has no "${name}"`); return geo; };
+const shape = (name) => { const geo = shapes.get(name); if (!geo) throw new Error(`no shape called "${name}" has been read`); return geo; };
 
 // One palette for the machine and the page (see the color notes in site/style.css).
 // Capsules: six pastel hues spaced around the wheel at similar lightness and strength, so no one color shouts.
@@ -525,24 +530,40 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   if (!bare) scene.add(shadow); // bare: the machine alone, for the still poster
   darkPage.addEventListener('change', () => { shadow.repaint(); kick(); });
 
-  // ---------- the back: a cream note board held on by four screws, and a vent ----------
+  // ---------- the back: a service door, shut and locked, and a vent above it ----------
   // Nothing on the page points at it. Drag the machine sideways and it turns around.
-  const BOARD = { w: 1.24, h: 1.6, y: BASE + LOW_H / 2 + 0.02, scale: 300 };
+  // The door hangs on the left as you face the back and stands proud of the body. A visitor sees the door,
+  // its two hinges and its keyhole. The notes people write are on the paper on its inside.
   const BACK = -D / 2;
+  const DOOR = { y: BASE + LOW_H / 2, t: 0.07, gap: 0.006, hinge: 0.73, keyhole: [-0.43, 0.79], lock: 2.6, lockOut: 0.015 }; // tools/blender/machine.py has the same numbers
+  const BAY = { d: 0.4 };
+  const BOARD = { w: 1.24, h: 1.6, scale: 300 };
+  const doorSwing = new THREE.Group(); // stands on the line the door swings about: turn it about y and the door opens
+  add(doorSwing, DOOR.hinge, DOOR.y, BACK - DOOR.gap - DOOR.t);
+  doorSwing.add(part('service_door', clay(CREAM)), part('service_trim', steel, false));
+  // The door's lock is the lid's little lock drawn larger, its face to the back and the slot of its keyhole hanging down.
+  const doorLock = add(part('lock', steel), -DOOR.hinge + DOOR.keyhole[0], DOOR.keyhole[1], -DOOR.lockOut, doorSwing);
+  doorLock.rotation.set(-Math.PI / 2, Math.PI, 0);
+  doorLock.scale.setScalar(DOOR.lock);
+  doorLock.add(new THREE.Mesh(shape('lock_keyhole'), flat(PLUM)));
   let paintBoard = () => {};
-  // Cream on a warm white body is easy to miss, so the board carries a hairline round its edge, like the margin of a pad.
+  // The notes are inked on a clear sheet that lies on the cream inside of the door. The sheet is a shape from
+  // the model file whose picture fills it, so a finger on it can be read as a place on the picture. It carries
+  // a hairline round its edge, like the margin of a pad.
   const board = art(BOARD.w, BOARD.h, (g, w, h) => {
     g.globalAlpha = 1; g.lineWidth = 3; g.strokeStyle = 'rgba(120,96,80,.3)';
     g.beginPath(); g.roundRect(5, 5, w - 10, h - 10, 20); g.stroke();
     paintBoard(g, w, h);
   }, BOARD.scale);
-  board.rotation.y = Math.PI;
-  add(board, 0, BOARD.y, BACK - 0.04);
-  add(part('screws', steel, false), 0, 0, 0);
+  board.geometry.dispose();
+  board.geometry = shape('service_paper');
+  board.material.map.flipY = false; // the model's UVs count down from the top of the picture, as the canvas does
+  doorSwing.add(board);
+  add(part('screws', steel, false), 0, 0, 0); // the screws on the side and front, and the door's two hinges
   const HOME_POS = new THREE.Vector3(0, 4.5, 11.6);
   const HOME_LOOK = new THREE.Vector3(0, 2.22, 0);
-  const DRAW_POS = new THREE.Vector3(0, BOARD.y, D / 2 + 3.95); // close and square-on, for writing
-  const DRAW_LOOK = new THREE.Vector3(0, BOARD.y, 0);
+  const DRAW_POS = new THREE.Vector3(0, DOOR.y, D / 2 + 3.95); // close and square-on to the back
+  const DRAW_LOOK = new THREE.Vector3(0, DOOR.y, 0);
 
   // ---------- coin unit: lamp, slot, price label and return button on one long pill ----------
   const ledMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.4, emissive: 0x000000 });
@@ -568,6 +589,8 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   });
   add(tag, 0.14, SLOT.y, FRONT + 0.034);
   const returnBtn = add(part('return_btn', clay(MINT)), 0.44, SLOT.y, FRONT + 0.035);
+  // The caps it can wear. The round one is the one it has always worn; each of the others sits on the same seat.
+  const CAPS = { dome: returnBtn.geometry, star: shape('cap_star'), heart: shape('cap_heart'), square: shape('cap_square'), dish: shape('cap_dish') };
   // picture instructions under the window: coin, turn, capsule
   const steps = art(1.1, 0.13, (g, w, h) => {
     pill(g, 1, 1, w - 2, h - 2, h / 2 - 1, '#FFF6EA');
@@ -827,7 +850,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   let turning = null; // a sideways drag on the body turns the whole machine around
   let inking = false; // the back is being written on
   let pen = false;
-  const boardPoint = () => { const hit = ray.intersectObject(board, false)[0]; return hit ? { x: hit.uv.x, y: 1 - hit.uv.y } : null; };
+  const boardPoint = () => { const hit = ray.intersectObject(board, false)[0]; return hit ? { x: hit.uv.x, y: hit.uv.y } : null; };
   const startTurn = (ev, rect) => {
     if (mode === 'open') return; // a token is in: the machine stays put until the capsule is out
     turning = { x: ev.clientX, w: rect.width, moved: false };
@@ -1208,12 +1231,125 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
       setDial();
     });
   }
+  // ---------- the inside of the machine (a draft to look at: nothing on the page calls any of it yet) ----------
+  // Behind the door is a bay with the works in it. Their shapes come in the second file, so they are fitted
+  // the first time something here asks for them, and only once loadWorks() has read that file. Everything in
+  // the bay hangs from one object that stands on the bay's back wall and faces the back, so the places below
+  // read as you see them from behind the machine: across to the right, up from the ground, out toward you.
+  // A fourth number is the angle a part rests at.
+  const PLACES = { // tools/blender/works.py has the same numbers (npm test fails while they disagree)
+    socket_off: [-0.43, 0.575, 0.11], // the lamp's five sockets, in a row along the floor
+    socket_amber: [-0.215, 0.575, 0.11],
+    socket_pink: [0, 0.575, 0.11],
+    socket_periwinkle: [0.215, 0.575, 0.11],
+    socket_butter: [0.43, 0.575, 0.11],
+    plug: [-0.43, 0.63, 0.11], // its tip, seated in the first socket
+    gear_big: [-0.35, 1.1, 0.03, 0.2443],
+    gear_mid: [-0.0847, 1.15, 0.03, 0.4191],
+    gear_small: [0.1118, 1.101, 0.03, 0.1043],
+    pawl: [-0.1406, 1.4156, 0.085, -2.1817],
+    coin: [0.39, 1.065, 0.058],
+    bell: [0.4125, 1.87, 0.13],
+    loose_screw: [0.075, 1.44, 0.11],
+    switch: [-0.3475, 1.9475, 0.15], // the seat on the switch, where the cap in use sits
+    seat_dome: [-0.1125, 1.9475, 0.08], // where each cap waits in the tray while another is in use
+    seat_star: [0.1225, 1.9475, 0.08],
+    seat_heart: [-0.3475, 1.7125, 0.08],
+    seat_square: [-0.1125, 1.7125, 0.08],
+    seat_dish: [0.1225, 1.7125, 0.08],
+  };
+  const BAY_CAP = 1.75; // how many times larger than on the front a cap is drawn in the bay, where it has to be pinched
+  const BAY_COIN = 1.12; // and the coin
+  // The lamp's wire can be plugged into five sockets. No red and no green: the lamp keeps those for a token.
+  const LAMP_COLORS = { off: '#EDE7DC', amber: '#F9A04A', pink: '#F59AB9', periwinkle: '#9FA8F7', butter: '#FAD86F' };
+  const CAP_NAMES = Object.keys(CAPS);
+  let inside = null;
+  function fitInside() {
+    if (inside) return inside;
+    const bay = new THREE.Group();
+    add(bay, 0, 0, BACK + BAY.d);
+    bay.rotation.y = Math.PI;
+    bay.visible = false;
+    const warm = { emissive: new THREE.Color(0xffd7a0), emissiveIntensity: 0.14 }; // the bay's own small light, on top of the room's
+    const brass = new THREE.MeshPhysicalMaterial({ color: 0xe3b23c, roughness: 0.3, metalness: 0.7, clearcoat: 0.3, envMapIntensity: 2 });
+    const set = (mesh, at = [0, 0, 0], parent = bay) => { add(mesh, at[0], at[1], at[2], parent); if (at[3]) mesh.rotation.z = at[3]; return mesh; };
+    const seen = {}; // the things a finger would go for, by name
+    // The lining carries the glow of the bay's light, painted on in the model, so no lamp is added to the room.
+    set(part('bay_liner', satin(0xffffff, { vertexColors: true, roughness: 0.9, clearcoat: 0, ...warm, emissiveIntensity: 0.3 }), false));
+    set(part('bay_fittings', satin(0xffffff, { vertexColors: true, ...warm }), false));
+    seen.light = set(part('bay_bulb', flat('#FFEDC2'), false));
+    const halo = art(0.5, 0.5, (g, w, h) => {
+      const fade = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      fade.addColorStop(0, 'rgba(255,226,160,.4)'); fade.addColorStop(1, 'rgba(255,226,160,0)');
+      g.fillStyle = fade; g.fillRect(0, 0, w, h);
+    }, 96);
+    halo.material.blending = THREE.AdditiveBlending;
+    set(halo, [PLACES.bell[0], 2.02, 0.31]);
+    for (const [name, color] of Object.entries(LAMP_COLORS)) seen['socket_' + name] = set(part('socket', satin(color, { vertexColors: true, ...warm }), false), PLACES['socket_' + name]);
+    seen.plug = set(part('plug', satin(SNOW, warm), false), PLACES.plug);
+    set(part('lamp_wire', satin(PLUM, { roughness: 0.6, clearcoat: 0 }), false));
+    seen.gear_big = set(part('gear_big', satin(0xffffff, { vertexColors: true, ...warm }), false), PLACES.gear_big); // coral, its ratchet a shade darker: painted on in Blender
+    seen.gear_mid = set(part('gear_mid', satin(0xfad86f, warm), false), PLACES.gear_mid);
+    seen.gear_small = set(part('gear_small', satin(0x9fa8f7, warm), false), PLACES.gear_small);
+    seen.pawl = set(part('pawl', satin(MINT, warm), false), PLACES.pawl);
+    seen.coin = set(new THREE.Mesh(shape('coin'), gold), PLACES.coin);
+    seen.coin.scale.setScalar(BAY_COIN);
+    seen.bell = set(part('bell', brass, false), PLACES.bell);
+    seen.screw = set(part('loose_screw', steel, false), PLACES.loose_screw);
+    // the caps: the one in use on the switch, the others in their seats in the tray
+    const spare = CAP_NAMES.map((name, i) => {
+      const cap = set(new THREE.Mesh(CAPS[name], returnBtn.material), i ? PLACES['seat_' + name] : PLACES.switch);
+      cap.scale.setScalar(BAY_CAP);
+      return (seen['cap_' + name] = cap);
+    });
+    // on the door: the latch behind the lock (lying along the door: unlocked), and the key in the lock with its ring and the marker
+    set(part('latch', steel, false), [-DOOR.hinge + DOOR.keyhole[0], DOOR.keyhole[1], DOOR.t, Math.PI / 2], doorSwing);
+    const key = new THREE.Group();
+    add(key, -DOOR.hinge + DOOR.keyhole[0], DOOR.keyhole[1], -DOOR.lockOut - 0.025 * DOOR.lock, doorSwing);
+    key.rotation.y = Math.PI; // pushed home, its bow standing out behind the machine
+    key.add(part('key', brass, false));
+    const ring = add(part('key_ring', steel, false), 0, -0.035, 0.155, key);
+    add(new THREE.Mesh(shape('capsule_pen'), satin(0xffffff, { vertexColors: true })), 0, -0.39, 0, ring).scale.setScalar(0.36); // the marker: its colors are painted on in Blender
+    key.visible = false;
+    seen.key_ring_and_marker = key;
+    seen.door_lock = doorLock;
+    seen.note_paper = board;
+    inside = { bay, key, spare, seen };
+    return inside;
+  }
+  const pose = {
+    // how far the door stands open: 0 shut, 1 swung right round against nothing
+    door(k) { const it = fitInside(); doorSwing.rotation.y = -Math.PI * k; it.bay.visible = k > 0; kick(); },
+    key(on) { fitInside().key.visible = Boolean(on); kick(); },
+    // which cap the coin return button wears: on the front, and (if the works are fitted) on the switch
+    cap(name) {
+      returnBtn.geometry = CAPS[name];
+      if (inside) inside.spare.forEach((mesh, i) => { const at = CAP_NAMES[i] === name ? PLACES.switch : PLACES['seat_' + CAP_NAMES[i]]; mesh.position.set(at[0], at[1], at[2]); });
+      kick();
+    },
+    // Look square at the back from this far off, at a point this far to the right of and above the ground under
+    // the machine's middle. (The machine must already be turned square, with face('back', true).)
+    look(right, up, off) { camera.position.set(right, up, D / 2 + off); camera.lookAt(right, up, 0); kick(); },
+    // how large each thing a finger goes for is on the screen as it is drawn now: [wide, tall] in CSS pixels
+    sizes() {
+      const rect = canvas.getBoundingClientRect(), box = new THREE.Box3(), p = new THREE.Vector3(), out = {};
+      rig.updateMatrixWorld(true);
+      camera.updateMatrixWorld();
+      for (const [name, mesh] of Object.entries(fitInside().seen)) {
+        box.setFromObject(mesh, true);
+        const xs = [], ys = [];
+        for (let i = 0; i < 8; i++) { p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(camera); xs.push(p.x); ys.push(p.y); }
+        out[name] = [Math.round((Math.max(...xs) - Math.min(...xs)) / 2 * rect.width), Math.round((Math.max(...ys) - Math.min(...ys)) / 2 * rect.height)];
+      }
+      return out;
+    },
+  };
   function setLabels(next) { Object.assign(labels, next); card.repaint(); tag.repaint(); sticker.repaint(); plate.repaint(); sideName.repaint(); kick(); }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setLabels({}));
 
   return { setCount, hop, jostle, shake, spin, autoSpin, drop, clearPrize, setMode, setPaused, slotPoint, points, insertCoin, ejectCoin, spit, nudge, setGravity, setLabels, showCard, face: turnTo, facing, setInk,
     // The note board on the back: its size in pixels, paint(fn) to redraw it all, touch(fn) to add to it.
-    board: { w: Math.round(BOARD.w * BOARD.scale), h: Math.round(BOARD.h * BOARD.scale), paint(fn) { paintBoard = fn; board.repaint(); kick(); }, touch(fn) { board.touch(fn); kick(); } }, on: (name, fn) => { handlers[name] = fn; }, colors: COLORS, kick, frames: () => renderer.info.render.frame };
+    board: { w: Math.round(BOARD.w * BOARD.scale), h: Math.round(BOARD.h * BOARD.scale), paint(fn) { paintBoard = fn; board.repaint(); kick(); }, touch(fn) { board.touch(fn); kick(); } }, on: (name, fn) => { handlers[name] = fn; }, colors: COLORS, kick, frames: () => renderer.info.render.frame, pose };
 }
 
 // ---------- the capsule that leaves the machine ----------

@@ -111,7 +111,7 @@ delete process.env.WALL_OFF;
   };
   const bytes = (buf) => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   // The page's own reader, run on the file as shipped: the names it looks up are the objects' (nodes), not the meshes'.
-  const { loadModels, SHAPES } = await import('../site/toy3d.js');
+  const { loadModels, loadWorks, SHAPES, WORKS } = await import('../site/toy3d.js');
   const reads = (buf) => loadModels(bytes(buf)).then(() => true, () => false);
   check('the page reads the model file', await reads(glb));
   check('the test can rebuild the file byte for byte', remade(() => {}).equals(glb));
@@ -123,7 +123,8 @@ delete process.env.WALL_OFF;
   const asked = new Set([...page.matchAll(/\b(?:shape|part)\(\s*'([a-z_]+)'/g)].map((m) => m[1]));
   for (const size of ['capsule_', 'capsule_hero_']) for (const half of ['base', 'lid', 'roll']) asked.add(size + half); // looked up as lod + 'base'
   asked.add('capsule_pen');
-  const unlisted = [...asked].filter((n) => !SHAPES.includes(n)), idle = SHAPES.filter((n) => !asked.has(n));
+  const listed = [...SHAPES, ...WORKS]; // the second list is the works behind the service door, which come in their own file (below)
+  const unlisted = [...asked].filter((n) => !listed.includes(n)), idle = listed.filter((n) => !asked.has(n));
   check(`every shape the page draws is on its list of shapes${unlisted.length ? ' (not listed: ' + unlisted.join(', ') + ')' : ''}`, unlisted.length === 0);
   check(`the list names nothing the page does not draw${idle.length ? ' (not drawn: ' + idle.join(', ') + ')' : ''}`, idle.length === 0);
   const missing = SHAPES.filter((n) => !tris.has(n)), unused = [...tris.keys()].filter((n) => !SHAPES.includes(n));
@@ -140,6 +141,19 @@ delete process.env.WALL_OFF;
   check(`the large capsule is at most 5,000 triangles (${sum((n) => n.startsWith('capsule_hero_'))})`, sum((n) => n.startsWith('capsule_hero_')) <= 5000);
   check(`the marker is at most 700 triangles (${tris.get('capsule_pen')})`, tris.get('capsule_pen') <= 700);
   check(`the model file is at most 150 KB as sent (${Math.round(wire / 1024)} KB compressed)`, wire <= 150 * 1024);
+  // The works behind the service door are a second file, which only somebody opening the door fetches. The
+  // page must draw without it (every check above ran before it was read), and it has a budget of its own.
+  const works = fs.readFileSync(new URL('../site/assets/works.glb', import.meta.url));
+  const worksJson = JSON.parse(works.subarray(20, 20 + works.readUInt32LE(12)).toString('utf8'));
+  const behind = worksJson.nodes.filter((n) => n.mesh !== undefined);
+  const worksTris = new Map(behind.map((n) => [n.name.replace(/^GS_/, ''), worksJson.accessors[worksJson.meshes[n.mesh].primitives[0].indices].count / 3]));
+  check('the page reads the works file', await loadWorks(bytes(works)).then(() => true, () => false));
+  check('the two lists of shapes share no name', SHAPES.every((n) => !WORKS.includes(n)));
+  const worksMissing = WORKS.filter((n) => !worksTris.has(n)), worksUnused = [...worksTris.keys()].filter((n) => !WORKS.includes(n));
+  check(`the works file holds every shape on its list, and nothing else${worksMissing.length ? ' (missing: ' + worksMissing.join(', ') + ')' : ''}${worksUnused.length ? ' (unused: ' + worksUnused.join(', ') + ')' : ''}`, worksMissing.length === 0 && worksUnused.length === 0 && worksTris.size === behind.length);
+  const worksSum = [...worksTris.values()].reduce((a, t) => a + t, 0), worksWire = zlib.brotliCompressSync(works).length;
+  check(`the works are at most 5,000 triangles (${worksSum})`, worksSum <= 5000);
+  check(`the works file is at most 45 KB as sent (${Math.round(worksWire / 1024)} KB compressed)`, worksWire <= 45 * 1024);
   // Parts that never move (the body's trims, the feet, the chamber) are built standing where they belong, so
   // the measurements they are built to are written twice: in site/toy3d.js and in tools/blender/machine.py.
   // If one changes without the other, the moving parts would shift and the fixed ones would stay behind.
@@ -154,6 +168,29 @@ delete process.env.WALL_OFF;
     const js = page.match(new RegExp(`\\bconst ${name} = \\{ \\w: ${num}, \\w: ${num} \\};`)), py = blender.match(new RegExp(`^${name} = \\(${num}, ${num}\\)$`, 'm'));
     if (!js || !py || Number(js[1]) !== Number(py[1]) || Number(js[2]) !== Number(py[2])) differ.push(name);
   }
+  // the service door: one line of numbers on the page, several in machine.py
+  const door = (page.match(/const DOOR = \{[^}]*\}/) || [''])[0];
+  for (const [name, js, py] of [
+    ['door thickness', door.match(new RegExp(`\\bt: ${num}`)), blender.match(new RegExp(`^DOOR_W, DOOR_H, DOOR_T = ${num}, ${num}, ${num}$`, 'm'))?.slice(2)],
+    ['door gap', door.match(new RegExp(`gap: ${num}`)), blender.match(new RegExp(`^DOOR_GAP = ${num}\\b`, 'm'))],
+    ['hinge', door.match(new RegExp(`hinge: ${num}`)), blender.match(new RegExp(`^HINGE_X, HINGE_Y = ${num},`, 'm'))],
+    ['keyhole', door.match(new RegExp(`keyhole: \\[${num}, ${num}\\]`)), blender.match(new RegExp(`^KEYHOLE = \\(${num}, ${num}\\)`, 'm'))],
+    ['lock size', door.match(new RegExp(`lock: ${num}`)), blender.match(new RegExp(`^LOCK_SCALE = ${num}\\b`, 'm'))],
+    ['lock standing out', door.match(new RegExp(`lockOut: ${num}`)), blender.match(new RegExp(`^LOCK_OUT = ${num}\\b`, 'm'))],
+    ['bay depth', page.match(new RegExp(`const BAY = \\{ d: ${num} \\}`)), blender.match(new RegExp(`^BAY_W, BAY_H, BAY_D = ${num}, ${num}, ${num}$`, 'm'))?.slice(2)],
+    ['note paper', page.match(new RegExp(`const BOARD = \\{ w: ${num}, h: ${num},`)), blender.match(new RegExp(`^BOARD_W, BOARD_H, BOARD_DROP = ${num}, ${num},`, 'm'))],
+  ]) if (!js || !py || js.slice(1).map(Number).join() !== py.slice(1).map(Number).join()) differ.push(name);
+  // where each thing in the bay rests: one table on the page, one in works.py
+  const worksPy = fs.readFileSync(new URL('../tools/blender/works.py', import.meta.url), 'utf8');
+  const table = (text, open, row) => Object.fromEntries([...(text.slice(text.indexOf(open)).split(/^\s*\}/m)[0]).matchAll(row)].map((m) => [m[1], m[2].split(',').map(Number).join()]));
+  const jsPlaces = table(page, 'const PLACES = {', /^\s+(\w+): \[([^\]]+)\]/gm), pyPlaces = table(worksPy, 'PLACES = {', /^\s+'(\w+)': \(([^)]+)\)/gm);
+  for (const name of ['BAY_CAP', 'BAY_COIN']) {
+    const js = page.match(new RegExp(`\\bconst ${name} = ${num};`)), py = worksPy.match(new RegExp(`^${name} = ${num}$`, 'm'));
+    if (!js || !py || Number(js[1]) !== Number(py[1])) differ.push(name);
+  }
+  const names = new Set([...Object.keys(jsPlaces), ...Object.keys(pyPlaces)]);
+  if (!names.size) differ.push('the places in the bay');
+  for (const name of names) if (jsPlaces[name] !== pyPlaces[name]) differ.push('the place of ' + name);
   check(`the page and the Blender scripts agree on the machine's measurements${differ.length ? ' (differ or not found: ' + differ.join(', ') + '; change both, then rebuild the models)' : ''}`, differ.length === 0);
 }
 
