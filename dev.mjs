@@ -51,6 +51,11 @@ http
       try { req.body = raw ? JSON.parse(raw) : {}; } catch { req.body = {}; }
       res.status = (code) => ((res.statusCode = code), res);
       res.json = (obj) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); };
+      // The hosting network keeps an answer for as long as s-maxage says and sends the browser
+      // "public, max-age=0, must-revalidate" in its place. Nothing here keeps answers, but the browser must be
+      // sent the same thing, or it would apply stale-while-revalidate to its own copy and show an old answer.
+      const setHeader = res.setHeader.bind(res);
+      res.setHeader = (key, value) => setHeader(key, /^cache-control$/i.test(key) && /s-maxage/.test(String(value)) ? 'public, max-age=0, must-revalidate' : value);
       return handler(req, res);
     }
     const turn = (rules.redirects || []).find((r) => applies(r, url.pathname, req));

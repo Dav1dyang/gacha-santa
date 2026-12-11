@@ -327,6 +327,15 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   const owner = (body) => call('POST', { body: { key: 'local-wall', ...body } });
   const note = await call('POST', { ip: '198.51.108.1', body: { action: 'door', strokes: [line(4, [10, 10, 60, 40]), line(1, [20, 20, 40, 40])] } });
   const notes = async () => (await call('GET', { query: { door: '1' } })).data.notes;
+  // The page packs its lines itself (site/egg.js). It must pack them the way these checks do, which is the way
+  // the server takes them: a marker line, and a scratch.
+  const browser = {};
+  new Function('window', (await import('node:fs')).readFileSync(new URL('../site/egg.js', import.meta.url), 'utf8'))(browser);
+  const { pack, unpack } = browser.GachaEgg;
+  const drawn = [[0, [12, 200, 40, 180, 90, 255, 0, 3]], [4, [5, 5, 250, 250]], [3, [7, 9, 7, 9, 11]]];
+  check('the page packs a line the way the server does', drawn.every(([color, pts]) => pack(color, pts) === line(color, pts)));
+  check('and reads back what it packed, a scratch included', drawn.every(([color, pts]) => { const back = unpack(pack(color, pts)); return back && back.color === color && back.pts.join() === pts.slice(0, pts.length - (pts.length % 2)).join(); })
+    && unpack('5' + pack(0, [1, 2, 3, 4]).slice(1)) === null && unpack(pack(4, [1, 2])) === null);
   const oneNote = await notes();
   later(6 * SEC);
   await set('198.51.108.2', 'lamp', 'butter');
@@ -642,7 +651,7 @@ delete process.env.WALL_OFF;
   const worksPy = fs.readFileSync(new URL('../tools/blender/works.py', import.meta.url), 'utf8');
   const table = (text, open, row) => Object.fromEntries([...(text.slice(text.indexOf(open)).split(/^\s*\}/m)[0]).matchAll(row)].map((m) => [m[1], m[2].split(',').map(Number).join()]));
   const jsPlaces = table(page, 'const PLACES = {', /^\s+(\w+): \[([^\]]+)\]/gm), pyPlaces = table(worksPy, 'PLACES = {', /^\s+'(\w+)': \(([^)]+)\)/gm);
-  for (const name of ['BAY_CAP', 'BAY_COIN']) {
+  for (const name of ['BAY_CAP', 'BAY_COIN', 'PLUG_TALL']) {
     const js = page.match(new RegExp(`\\bconst ${name} = ${num};`)), py = worksPy.match(new RegExp(`^${name} = ${num}$`, 'm'));
     if (!js || !py || Number(js[1]) !== Number(py[1])) differ.push(name);
   }
