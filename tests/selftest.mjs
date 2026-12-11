@@ -59,7 +59,7 @@ check('other networks are not affected', fine.status === 404);
 // plan. A page that says which revision it is showing (have) is answered from what the server remembers when
 // that is at least as new, so people watching one party share one storage read per poll tick.
 {
-  const { testing: disk } = await import('../lib/store.js');
+  const { testing: disk, readGame, createGame, writeGame, deleteGame } = await import('../lib/store.js');
   const { createHash } = await import('node:crypto');
   const post = (body, ip = '203.0.113.70') => call('POST', { ip, body });
   // What a request cost in storage reads, and what it answered.
@@ -82,9 +82,20 @@ check('other networks are not affected', fine.status === 404);
   disk.tick();
   const next = await cost(async () => [await ask(A, 3), await ask(B, 3), await ask(C, 3), await ask(null, 3)]);
   check('after a poll tick the party is read once, for everyone', next.reads === 1);
+  // The same when they all ask at the same moment and storage takes a while: the others wait for the first one's answer.
+  disk.tick();
+  disk.slow(20);
+  const herd = await cost(() => Promise.all([A, B, C, null, null, A, B, C].map((who) => ask(who, 3))));
+  disk.slow(0);
+  check('eight pages asking at the same moment still cost one read', herd.reads === 1 && herd.out.every((r) => r.status === 200 && r.data.rev === 3) && herd.out[1].data.me.name === 'Bo');
 
-  // A change made on this server is in the very next answer.
+  // A change made on this server is in the very next answer. A read that was asked before the change and is
+  // slow to come back must not put the older copy over it.
+  disk.slow(40);
+  const slowRead = ask(B);
+  disk.slow(0);
   await post({ action: 'settings', ...A, title: 'Renamed here' });
+  check('a slow read answers with what storage held when it asked', (await slowRead).data.rev === 3);
   const here = await cost(() => ask(B, 3));
   check('a change made on this server shows at once, with no storage read', here.reads === 0 && here.out.data.party.title === 'Renamed here' && here.out.data.rev === 4);
 
@@ -116,10 +127,17 @@ check('other networks are not affected', fine.status === 404);
   // Matches: worked out for whoever is asking, on every request.
   await post({ action: 'cohost', ...A, target: B.pid, on: true });
   const drew = await post({ action: 'draw', ...A });
-  const told = await cost(() => Promise.all([A, B, C, dee, null].map((who) => ask(who, drew.data.rev))));
+  const everyone = [A, B, C, dee, null];
+  const told = await cost(() => Promise.all(everyone.map((who) => ask(who, drew.data.rev))));
   const names = told.out.slice(0, 4).map((r) => r.data.match && r.data.match.name);
-  check('from memory too, a match goes only to its owner', told.reads === 0 && names.every(Boolean) && new Set(names).size === 4 &&
-    told.out.slice(0, 4).every((r) => r.data.match.name !== r.data.me.name) && !told.out[4].data.match && !told.out[4].data.me);
+  const record = (await readGame(W)).data;
+  const owed = (who) => record.players.find((p) => p.id === record.pairs[who.pid]).name;
+  check('from memory too, each person is told their own match and nobody else', told.reads === 0 && new Set(names).size === 4 &&
+    [A, B, C, dee].every((who, i) => told.out[i].data.me.id === who.pid && names[i] === owed(who)) && !told.out[4].data.match && !told.out[4].data.me);
+  check('a visitor answered from memory gets the public part and nothing more', Object.keys(told.out[4].data).sort().join() === 'authFailed,emailEnabled,match,me,party,players,rev' &&
+    told.out[4].data.players.every((p) => Object.keys(p).sort().join() === 'host,id,name,opened,owner'));
+  const truth = await Promise.all(everyone.map((who) => ask(who)));
+  check('an answer from memory is word for word what storage answers', told.out.every((r, i) => JSON.stringify(r.data) === JSON.stringify(truth[i].data)));
   // An organizer replaces Cy's link on another instance. Here the old one works until the tick ends, and shows only what it already could.
   disk.elsewhere(W, (g) => { g.players.find((p) => p.id === C.pid).th = sha('replaced'); });
   const old = await ask(C, drew.data.rev);
@@ -141,8 +159,23 @@ check('other networks are not affected', fine.status === 404);
   await post({ action: 'destroy', ...E });
   check('a party deleted on this server is gone at once', (await post({ action: 'state', ...E, have: 1 })).status === 404);
 
+  // A copy is trusted for one tick from the moment storage was asked, not from the moment the answer came.
+  const fay = await post({ action: 'create', title: 'Slow storage', name: 'Fay' });
+  const F = { p: fay.data.party.id, pid: fay.data.pid, token: fay.data.token };
+  const realNow = Date.now;
+  let jump = 0;
+  Date.now = () => realNow() + jump;
+  disk.tick();
+  disk.slow(30);
+  const crawl = post({ action: 'state', ...F });
+  jump = 7990; // the answer takes almost a whole tick to come back
+  await crawl;
+  disk.slow(0);
+  const stale = await cost(() => post({ action: 'state', ...F, have: 1 }));
+  Date.now = realNow;
+  check('an answer that was slow to come is not trusted for longer because of it', stale.reads === 1 && stale.out.data.rev === 1);
+
   // The site's own records (the note board is one) are not parties: what is stored for them stays as it was.
-  const { readGame, createGame, writeGame, deleteGame } = await import('../lib/store.js');
   await createGame('_probe', { notes: [] });
   const own = await readGame('_probe');
   await writeGame('_probe', own.data, own.etag);
