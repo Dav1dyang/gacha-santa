@@ -74,15 +74,18 @@ the ones it can check.
    it by, in the page's own units and directions. The dial is built around its axle, the door around the
    middle of the dome (the page hangs it from a hinge above), the lock lying on its back so that the page's
    quarter turn stands it up. Parts that never move are built where they stand on the machine.
-3. **The page places what moves; fixed parts are built in place.** Anything the page moves or hangs from
-   another object (handle, door, hat, lock, lamp, coin funnel, button, coin, capsules) is placed by the
-   numbers in `site/toy3d.js`, and `machine.py` repeats them only to pose a render. The parts that never
-   move (`body`, `feet`, `chamber`, `lining`, `bin_floor`, `flats`, `trim_cream`, `screws`, and the window
-   shapes) are built standing where they belong, so that parts sharing a material can be one mesh and one
-   draw. Their place is therefore in the file: the machine's measurements (`W`, `D`, `BASE`, `LOW_H`,
-   `TOP_H`, `SHELL`, `FRONT`, `DIAL`, `SLOT`, `CHUTE`, `HOLE`, `BOW`, `HAT_TILT`) are written in both
-   `site/toy3d.js` and `machine.py`. Change one, change the other, and rebuild the models; `npm test`
-   fails while the two disagree.
+3. **The page places what moves; fixed parts are built in place.** Anything the page moves, hangs from
+   another object or sets on the front panel (handle, door, hat, lock, lamp and its seat, coin funnel,
+   button, coin, capsules) is built around its own middle and placed by the numbers in `site/toy3d.js`;
+   `machine.py` repeats them only to pose a render. The parts that never move are built standing where they
+   belong, so that parts sharing a material can be one mesh and one draw: `feet`, `chamber`, `lining`,
+   `bin_floor`, `flats`, `trim_cream` and `screws` around the machine's own origin (the middle of the floor
+   under it), `body` around the middle of the lower half, and the window shapes around the middle of the
+   window. The page gives `body` and the window group one lift each (`BASE + LOW_H / 2` and `WIN_Y`) and
+   sets the window's far cheek against its wall; everything else about where a fixed part stands is in the
+   file. So the machine's measurements (`W`, `D`, `BASE`, `LOW_H`, `TOP_H`, `SHELL`, `FRONT`, `DIAL`,
+   `SLOT`, `CHUTE`, `HOLE`, `BOW`, `HAT_TILT`) are written in both `site/toy3d.js` and `machine.py`. Change
+   one, change the other, and rebuild the models; `npm test` fails while the two disagree.
 4. **No position, turn or size on a mesh object.** Blender empties carry those for renders; the page ignores
    them. The packer stores its own stretch on each mesh node (see the top of `tools/pack-models.mjs`).
 5. **Site directions.** The page has y up and z toward the viewer; Blender has z up. `gs.site((x, y, z))`
