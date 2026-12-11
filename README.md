@@ -98,14 +98,16 @@ site/sound.js         every sound effect, synthesized in the browser (no audio f
 site/egg.js           the hidden part (spoilers in docs/interaction.md)
 site/qr.js            QR code for in-person invites, loaded on demand
 site/i18n/            wording, one JSON file per language
-site/assets/          poster, social cards, icons (re-render with tools/render-assets.cjs)
+site/assets/          poster, social cards, icons (re-render with tools/render-assets.cjs) and models.glb
+tools/blender/        the 3D models, as Blender scripts; tools/pack-models.mjs shrinks them into models.glb
 build.mjs             writes public/: per-language pages, bundles, sitemap, robots.txt
 dev.mjs               local server with the same headers and address rules as vercel.json
 tests/                API test (npm test), browser test and sound level test
 docs/interaction.md   every state of the machine, what each part does, and the edge cases
+docs/models.md        how the 3D models are made, the rules they follow and their size budget
 ```
 
-- **Front end:** plain HTML, CSS and JavaScript. [three.js](https://threejs.org) r187 for the machine, bundled with [esbuild](https://esbuild.github.io) and loaded after the page has painted. A still picture stands in until then, and on devices without WebGL.
+- **Front end:** plain HTML, CSS and JavaScript. [three.js](https://threejs.org) r187 for the machine, bundled with [esbuild](https://esbuild.github.io) and loaded after the page has painted. Its shapes are modelled in Blender and arrive in one small file ([docs/models.md](docs/models.md)). A still picture stands in until then, and on devices without WebGL.
 - **Back end:** one Node 22 function on Vercel and [Vercel Blob](https://vercel.com/docs/vercel-blob). Two people joining at the same moment cannot overwrite each other: writes are conditional on the file's ETag and retried.
 - **Accessibility:** the whole flow works from the keyboard, the token and the reveal are ordinary buttons, reduced-motion settings skip the animation, and both light and dark themes are designed.
 

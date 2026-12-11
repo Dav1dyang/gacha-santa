@@ -124,8 +124,11 @@ const describe = () => { const n = Math.max(0, shown - away.length); canvas.setA
 async function loadToy() {
   try {
     const probe = document.createElement('canvas');
-    if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) return;
+    if (!probe.getContext('webgl2')) return; // the renderer needs WebGL 2: without it, nothing is fetched
+    // The code and the models are fetched side by side. If either fails, the still picture stays.
+    const models = fetch('/models.glb').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
     const mod = await import('/toy3d.js');
+    await mod.loadModels(await models);
     // ?bare draws the machine without its floor shadow; tools/render-assets.cjs uses it for the still poster.
     const ask = new URLSearchParams(location.search);
     toy = mod.createToy(canvas, { reduced, labels: labels(), bare: ask.has('bare'), fixedRes: ask.has('bare') || ask.has('crisp') });

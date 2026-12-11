@@ -4,8 +4,51 @@
 // side. It is drawn soft and matte like a clay toy, in strawberry red with a floppy Santa hat.
 // This file only draws and simulates; play.js decides what happens when.
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ---------- models ----------
+// The solid shapes are modelled in Blender (tools/blender) and arrive in one small file, /models.glb.
+// It is read once, before anything is drawn, and shared by the machine and by the loose capsule.
+// Only the shapes are taken from it: colors, faces and labels are still made here, where they can change,
+// and every part that moves is still put in its place by the numbers in this file (docs/models.md lists
+// the parts, and which of them are built standing where they belong).
+// SHAPES names every shape the page draws. A file that lacks one is refused whole, before anything is
+// built, so the still picture stays up instead of the machine failing halfway through a reveal.
+export const SHAPES = [
+  'body', 'feet', 'chamber', 'lining', 'bin_floor', 'flats', 'trim_cream', 'screws', 'lamp_seat', 'lamp', 'funnel', 'return_btn',
+  'lock', 'lock_keyhole', 'shell_glass', 'shell_beads', 'shell_cheek', 'hat_cone', 'hat_trim', 'door_flap', 'door_pull',
+  'dial_knob', 'dial_grip', 'dial_glow', 'coin',
+  'capsule_base', 'capsule_lid', 'capsule_roll', 'capsule_hero_base', 'capsule_hero_lid', 'capsule_hero_roll', 'capsule_pen',
+];
+const shapes = new Map();
+export async function loadModels(bytes) {
+  const gltf = await new GLTFLoader().parseAsync(bytes, '');
+  const p = new THREE.Vector3();
+  const found = new Map();
+  const undone = new WeakSet();
+  gltf.scene.traverse((node) => {
+    if (!node.isMesh) return;
+    // The file stores positions as small whole numbers stretched to fill their range, and each mesh's node
+    // carries the stretch (see tools/pack-models.mjs). Undo it once, so a shape can hang from any object.
+    // (Once per mesh: two objects that share a mesh share its numbers too.)
+    if (!undone.has(node.geometry)) {
+      const from = node.geometry.attributes.position;
+      const to = new THREE.Float32BufferAttribute(from.count * 3, 3);
+      node.updateMatrix();
+      for (let i = 0; i < from.count; i++) { p.fromBufferAttribute(from, i).applyMatrix4(node.matrix); to.setXYZ(i, p.x, p.y, p.z); }
+      node.geometry.setAttribute('position', to);
+      node.geometry.computeBoundingBox();
+      node.geometry.computeBoundingSphere();
+      undone.add(node.geometry);
+    }
+    found.set(node.name.replace(/^GS_/, ''), node.geometry);
+  });
+  const missing = SHAPES.filter((name) => !found.has(name));
+  if (missing.length) throw new Error(`models.glb lacks ${missing.join(', ')}`);
+  for (const name of SHAPES) shapes.set(name, found.get(name));
+}
+const shape = (name) => { const geo = shapes.get(name); if (!geo) throw new Error(`models.glb has no "${name}"`); return geo; };
 
 // One palette for the machine and the page (see the color notes in site/style.css).
 // Capsules: six pastel hues spaced around the wheel at similar lightness and strength, so no one color shouts.
@@ -56,7 +99,7 @@ function grain() {
   }
   grainTex = new THREE.CanvasTexture(c);
   grainTex.wrapS = grainTex.wrapT = THREE.RepeatWrapping;
-  grainTex.repeat.set(4, 4);
+  grainTex.repeat.set(5.6, 5.6); // the models' UVs are in scene units (one square is 2.56 of them), so a freckle is one size on every part
   return grainTex;
 }
 const clay = (color, extra) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.82, metalness: 0, sheen: 0.7, sheenRoughness: 0.55, sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.65), bumpMap: grain(), bumpScale: 0.6, ...extra });
@@ -96,81 +139,75 @@ function face(g, x, y, s, squash = 1) {
 }
 
 // ---------- capsules: a clear top over a colored bottom with a tiny face, and a rolled paper slip inside ----------
-// Shared by the machine and by the capsule that rolls loose over the page.
-function capsuleKit() {
-  const topGeo = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);
-  const botGeo = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
-  const bandGeo = new THREE.TorusGeometry(1.0, 0.04, 8, 40);
-  const deckGeo = new THREE.CircleGeometry(0.97, 32); // closes the colored half, so you cannot see through it from above
-  deckGeo.rotateX(-Math.PI / 2);
-  const rollGeo = new THREE.CylinderGeometry(0.27, 0.27, 1.02, 20);
-  const tieGeo = new THREE.TorusGeometry(0.28, 0.06, 8, 20);
+// Shared by the machine and by the capsule that rolls loose over the page. The shapes come from Blender in
+// two sizes: a light one for the pile in the window, and a finer one (big) for the capsule you crack open.
+// Each capsule is three pieces and three draws: the clear lid, the bowl (with its seam band and the tray
+// that closes it), and the slip. Where things sit in the two pictures below is set by the UVs in
+// tools/blender/capsule.py; the numbers here match the ones there.
+function capsuleKit(big = false) {
+  const lod = big ? 'capsule_hero_' : 'capsule_';
   const clearTop = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.24, roughness: 0.05, clearcoat: 1, envMapIntensity: 2.4, depthWrite: false });
-  const bandMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.6 });
-  const deckMat = new THREE.MeshStandardMaterial({ color: 0xfff3e6, roughness: 1 });
-  const tieMat = clay(BODY);
-  // the slip of paper: candy stripes, the same ones the reveal card wears
-  const stripes = document.createElement('canvas');
-  stripes.width = stripes.height = 64;
-  { const g = stripes.getContext('2d'); g.fillStyle = '#FFF8EE'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#FFC9D6'; g.lineWidth = 11; for (let x = -64; x < 128; x += 32) { g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 64, 0); g.stroke(); } }
-  const stripeTex = new THREE.CanvasTexture(stripes);
-  stripeTex.colorSpace = THREE.SRGBColorSpace;
-  stripeTex.wrapS = stripeTex.wrapT = THREE.RepeatWrapping;
-  stripeTex.repeat.set(3, 2);
-  const rollMat = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.9 });
+  const picture = (size, paint) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    paint(c.getContext('2d'), size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.flipY = false; // the model's UVs count down from the top of the picture, as the canvas does
+    tex.anisotropy = 4;
+    return tex;
+  };
+  // The slip of paper: candy stripes, the same ones the reveal card wears. Under the sheet in the same
+  // picture are its two rolled ends and the red of the ribbon it is tied with.
+  const paperMat = new THREE.MeshStandardMaterial({ roughness: 0.9, map: picture(big ? 256 : 128, (g, s) => {
+    g.fillStyle = '#FFF8EE'; g.fillRect(0, 0, s, s);
+    g.save(); g.beginPath(); g.rect(0, 0, s, s * 0.7); g.clip();
+    g.fillStyle = '#FFC9D6';
+    const step = s / 6, lean = s * 0.7 * (2 / 0.7 / 3); // six stripes round the roll, slanting so they meet themselves at the seam
+    for (let k = 0; k < 11; k++) { const x = (k + 0.255) * step; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + step * 0.49, 0); g.lineTo(x + step * 0.49 - lean, s * 0.7); g.lineTo(x - lean, s * 0.7); g.closePath(); g.fill(); }
+    g.restore();
+    for (const x of [0.14, 0.4]) {
+      const shade = g.createRadialGradient(s * x, s * 0.86, 0, s * x, s * 0.86, s * 0.12); shade.addColorStop(0, '#F1DCCB'); shade.addColorStop(1, '#FFF8EE'); g.fillStyle = shade; g.fillRect(s * (x - 0.13), s * 0.73, s * 0.26, s * 0.26);
+      // Seen end on, a rolled sheet is a spiral: the edge of the paper winding in to the middle.
+      g.beginPath();
+      for (let i = 0; i <= 60; i++) { const a = (i / 60) * Math.PI * 5.2 + (x > 0.3 ? 2 : 0), rr = s * (0.012 + 0.088 * (i / 60)); g[i ? 'lineTo' : 'moveTo'](s * x + Math.cos(a) * rr, s * 0.86 + Math.sin(a) * rr); }
+      g.lineWidth = Math.max(1, s * 0.011); g.lineCap = 'round'; g.strokeStyle = '#E2C2AC'; g.stroke();
+    }
+    g.fillStyle = '#EF6567'; g.fillRect(s * 0.58, s * 0.77, s * 0.42, s * 0.23);
+  }) });
+  // The prize capsule wears a star where the others have a face, and carries a stubby paint marker instead
+  // of a slip. The marker's three colors are painted on its corners in Blender.
+  const penMat = satin(0xffffff, { vertexColors: true });
   const colorMats = new Map();
-  // The prize capsule wears a star where the others have a face, and carries a stubby paint marker instead of a slip.
-  const penBody = satin(0xfff8ee);
-  const penCapGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.4, 20);
-  const penTipGeo = new THREE.CylinderGeometry(0.2, 0.09, 0.2, 16);
-  const penTip = new THREE.MeshStandardMaterial({ color: PLUM, roughness: 0.7 });
   function colorMat(hex, star) {
     const key = hex + (star ? '*' : '');
     if (colorMats.has(key)) return colorMats.get(key);
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
-    const g = c.getContext('2d');
-    g.fillStyle = hex;
-    g.fillRect(0, 0, 512, 256);
-    // The picture wraps once around the half sphere, so it is stretched sideways near the seam: squash the face to match.
-    if (star) {
-      g.save(); g.translate(128, 96); g.scale(0.57, 1);
-      g.beginPath();
-      for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 - Math.PI / 2; const rr = i % 2 ? 30 : 62; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); }
-      g.closePath(); g.lineJoin = 'round'; g.lineWidth = 12; g.strokeStyle = '#FAD86F'; g.stroke(); g.fillStyle = '#FAD86F'; g.fill();
-      g.restore();
-      face(g, 128, 100, 13, 0.57);
-    } else face(g, 128, 92, 34, 0.57);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    const mat = satin(0xffffff, { map: tex });
+    // The picture is a flat view of the bowl centered on the face, so the face is drawn as it should look.
+    const mat = satin(0xffffff, { map: picture(big ? 512 : 256, (g, s) => {
+      g.fillStyle = hex; g.fillRect(0, 0, s, s);
+      g.fillStyle = '#FFF3E6'; g.fillRect(0, s * 0.89, s * 0.34, s * 0.11); // the seam band and the tray take their cream from this corner
+      if (star) {
+        g.save(); g.translate(s * 0.5, s * 0.432);
+        g.beginPath();
+        for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 - Math.PI / 2; const rr = s * (i % 2 ? 0.084 : 0.174); g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); }
+        g.closePath(); g.lineJoin = 'round'; g.lineWidth = s * 0.034; g.strokeStyle = '#FAD86F'; g.stroke(); g.fillStyle = '#FAD86F'; g.fill();
+        g.restore();
+        face(g, s * 0.5, s * 0.451, s * 0.036);
+      } else face(g, s * 0.5, s * 0.44, s * 0.092);
+    }) });
     colorMats.set(key, mat);
     return mat;
   }
   function capsule(hex, r, star = false) {
     const g = new THREE.Group();
-    const band = new THREE.Mesh(bandGeo, bandMat);
-    band.rotation.x = Math.PI / 2;
-    const roll = new THREE.Group(); // the paper, leaning inside the clear half
-    const tie = new THREE.Mesh(tieGeo, tieMat);
-    tie.rotation.x = Math.PI / 2;
-    if (star) {
-      const top = new THREE.Mesh(penCapGeo, tieMat);
-      top.position.y = 0.5;
-      const tip = new THREE.Mesh(penTipGeo, penTip);
-      tip.position.y = -0.6;
-      roll.add(new THREE.Mesh(rollGeo, penBody), top, tip);
-    } else roll.add(new THREE.Mesh(rollGeo, rollMat), tie);
+    const roll = new THREE.Mesh(shape(star ? 'capsule_pen' : lod + 'roll'), star ? penMat : paperMat); // the paper, leaning inside the clear half
     roll.position.set(0.05, 0.3, 0);
     roll.rotation.set(0.25, 0, -0.5);
-    const lid = new THREE.Mesh(topGeo, clearTop);
+    const lid = new THREE.Mesh(shape(lod + 'lid'), clearTop);
     lid.renderOrder = 2;
-    const base = solid(new THREE.Mesh(botGeo, colorMat(hex, star)));
-    const deck = new THREE.Mesh(deckGeo, deckMat);
-    g.add(base, deck, roll, band, lid);
-    g.userData.parts = { lid, base, deck, roll, band };
+    const base = solid(new THREE.Mesh(shape(lod + 'base'), colorMat(hex, star)));
+    g.add(base, roll, lid);
+    g.userData.parts = { lid, base, roll };
     g.scale.setScalar(r);
     g.renderOrder = 2;
     return g;
@@ -206,67 +243,31 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   rig.rotation.y = BASE_TURN;
 
   // ---------- materials and small builders ----------
-  const box = (w, h, d, r, mat) => solid(new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 6, r), mat));
-  const disc3 = (r, h, mat, seg = 32) => { const m = solid(new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat)); m.rotation.x = Math.PI / 2; return m; };
-  const ball = (r, mat, sx = 1, sy = 1, sz = 1) => { const m = solid(new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), mat)); m.scale.set(sx, sy, sz); return m; };
+  const part = (name, mat, cast = true) => solid(new THREE.Mesh(shape(name), mat), cast); // a shape from the model file
   const add = (mesh, x, y, z, parent = rig) => { mesh.position.set(x, y, z); parent.add(mesh); return mesh; };
-  // A flat plate with generously rounded corners (top and bottom corners can differ, for arch shapes).
-  function outline(w, h, rTop, rBottom = rTop) {
-    const s = new THREE.Shape();
-    const x = -w / 2, y = -h / 2;
-    s.moveTo(x + rBottom, y);
-    s.lineTo(x + w - rBottom, y); s.quadraticCurveTo(x + w, y, x + w, y + rBottom);
-    s.lineTo(x + w, y + h - rTop); s.quadraticCurveTo(x + w, y + h, x + w - rTop, y + h);
-    s.lineTo(x + rTop, y + h); s.quadraticCurveTo(x, y + h, x, y + h - rTop);
-    s.lineTo(x, y + rBottom); s.quadraticCurveTo(x, y, x + rBottom, y);
-    return s;
-  }
-  function slab(w, h, depth, rTop, mat, rBottom = rTop) {
-    const soft = Math.min(0.03, depth / 2.5);
-    const most = Math.min(w - soft * 2, h - soft * 2) / 2; // a corner cannot be rounder than half the plate
-    const geo = new THREE.ExtrudeGeometry(outline(w - soft * 2, h - soft * 2, Math.min(rTop, most), Math.min(rBottom, most)), { depth: depth - soft * 2, bevelEnabled: true, bevelSize: soft, bevelThickness: soft, bevelSegments: 4, curveSegments: 10 });
-    geo.translate(0, 0, -depth / 2 + soft);
-    return solid(new THREE.Mesh(geo, mat));
-  }
 
   // ---------- body: one tall, narrow column, like the capsule machines it is modeled on ----------
   // Lower half: the works. Upper half: a chamber open at the front, closed by a bowed clear window.
   const red = clay(BODY);
   const trim = fuzz(SNOW);
-  const lower = add(box(W, LOW_H, D, 0.16, red), 0, BASE + LOW_H / 2, 0);
-  const bodyParts = [lower];
-  for (const [x, z] of [[-0.62, 0.62], [0.62, 0.62], [-0.62, -0.62], [0.62, -0.62]]) add(solid(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.05, BASE + 0.04, 16), clay(BODY_LO))), x, BASE / 2, z);
-  { // the chamber walls: a U seen from above. Its arms stop short of the front, where the clear shell takes over.
-    const t = 0.1, r = 0.16, w = W / 2, d = D / 2, end = -d + SHELL;
-    const u = new THREE.Shape(); // shape y is -z: negative y is the front
-    u.moveTo(-w, end);
-    u.lineTo(-w, d - r); u.quadraticCurveTo(-w, d, -w + r, d);
-    u.lineTo(w - r, d); u.quadraticCurveTo(w, d, w, d - r);
-    u.lineTo(w, end); u.lineTo(w - t, end);
-    u.lineTo(w - t, d - t); u.lineTo(-w + t, d - t); u.lineTo(-w + t, end);
-    u.closePath();
-    const geo = new THREE.ExtrudeGeometry(u, { depth: TOP_H, bevelEnabled: false, curveSegments: 10 });
-    geo.rotateX(-Math.PI / 2);
-    const walls = add(solid(new THREE.Mesh(geo, red), false), 0, SEAM, 0);
-    bodyParts.push(walls);
-    walls.castShadow = false; // otherwise the capsules would sit in the dark
-    // the lining of the chamber
-    const lining = new THREE.MeshStandardMaterial({ color: 0xf6c6c2, roughness: 1, side: THREE.DoubleSide }); // a pale tint of the body red, so the window stays part of the machine
-    const backIn = add(new THREE.Mesh(new THREE.PlaneGeometry(W - 2 * t, TOP_H), lining), 0, SEAM + TOP_H / 2, -d + t + 0.002);
-    backIn.receiveShadow = true;
-    const depth = D - t - SHELL;
-    for (const side of [-1, 1]) { const wall = add(new THREE.Mesh(new THREE.PlaneGeometry(depth, TOP_H), lining), side * (w - t - 0.002), SEAM + TOP_H / 2, -d + t + depth / 2); wall.rotation.y = -side * Math.PI / 2; wall.receiveShadow = true; }
-  }
-  const lid = add(box(W + 0.14, 0.24, D + 0.44, 0.1, red, false), 0, SEAM + TOP_H + 0.1, 0.15); // flat cap, deep enough to cover the window's bulge
-  lid.castShadow = false;
-  bodyParts.push(lid);
-  // the cap's little lock button
-  const lock = add(disc3(0.055, 0.05, satin(BUTTER), 28), 0.52, SEAM + TOP_H + 0.1, D / 2 + 0.38);
-  const keyhole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 12), flat(PLUM));
-  keyhole.position.y = 0.022;
-  lock.add(keyhole);
-  // three little air holes on the side
-  for (const z of [-0.42, -0.24, -0.06]) { const hole = add(new THREE.Mesh(new THREE.CircleGeometry(0.04, 20), flat(0xc94a52)), W / 2 + 0.001, 0.5, z); hole.rotation.y = Math.PI / 2; }
+  const lower = add(part('body', red), 0, BASE + LOW_H / 2, 0);
+  add(part('feet', clay(BODY_LO)), 0, 0, 0);
+  // The chamber: walls that make a U seen from above (the arms stop short of the front, where the clear
+  // shell takes over) under a flat cap, deep enough to cover the window's bulge. One piece.
+  const chamber = add(part('chamber', red, false), 0, 0, 0); // it casts no shadow: otherwise the capsules would sit in the dark
+  const bodyParts = [lower, chamber];
+  const lining = new THREE.MeshStandardMaterial({ color: 0xf6c6c2, roughness: 1, side: THREE.DoubleSide }); // a pale tint of the body red, so the window stays part of the machine
+  add(new THREE.Mesh(shape('lining'), lining), 0, 0, 0).receiveShadow = true;
+  // the cap's little lock button, laid on its back with its face to the front; a tap turns it about its own axis
+  const lock = add(part('lock', satin(BUTTER)), 0.52, SEAM + TOP_H + 0.1, D / 2 + 0.38);
+  lock.rotation.x = Math.PI / 2;
+  lock.add(new THREE.Mesh(shape('lock_keyhole'), flat(PLUM)));
+  // Everything that is a flat patch of plain color, in one piece with its colors painted on: the three air
+  // holes in the side, the vent slots in the back, and the dark insides of the door and the handle recess.
+  add(new THREE.Mesh(shape('flats'), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })), 0, 0, 0);
+  // The cream fittings that never move: the note board's backing plate, the pill the coin unit sits on,
+  // and the raised rings round the door and the handle.
+  add(part('trim_cream', clay(CREAM)), 0, 0, 0);
 
   // ---------- the container: one clear shell, flat at the sides and bowed outward at the front like a visor ----------
   // Clear plastic is drawn the way it looks in life: almost invisible face-on, milkier where it turns away,
@@ -293,22 +294,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   });
   const shell = new THREE.Group();
   add(shell, 0, WIN_Y, 0);
-  const paneGeo = new THREE.CylinderGeometry(WIN_R, WIN_R, GX * 2, 48, 1, true, -WIN_A, WIN_A * 2);
-  paneGeo.rotateZ(Math.PI / 2);
-  const pane = new THREE.Mesh(paneGeo, glass);
-  pane.position.z = WIN_Z;
-  const cheek = new THREE.Shape(); // side of the shell: a flat panel that ends in the bow
-  cheek.moveTo(D / 2 - SHELL - WIN_Z, -WIN_H / 2);
-  cheek.lineTo(WIN_R * Math.cos(WIN_A), -WIN_H / 2);
-  cheek.absarc(0, 0, WIN_R, -WIN_A, WIN_A, false);
-  cheek.lineTo(D / 2 - SHELL - WIN_Z, WIN_H / 2);
-  cheek.closePath();
-  const cheekGeo = new THREE.ShapeGeometry(cheek, 28);
-  cheekGeo.rotateY(-Math.PI / 2); // shape x becomes depth
-  shell.add(pane);
-  for (const side of [-1, 1]) { const end = new THREE.Mesh(cheekGeo, glass); end.position.set(side * GX, 0, WIN_Z); shell.add(end); }
+  shell.add(new THREE.Mesh(shape('shell_glass'), glass)); // the bowed front and the two flat sides
   // The far side is never seen from outside, so it is backed with lining: otherwise the page shows through it.
-  const farSide = new THREE.Mesh(cheekGeo, new THREE.MeshStandardMaterial({ color: 0xf6c6c2, roughness: 1, side: THREE.DoubleSide }));
+  const farSide = new THREE.Mesh(shape('shell_cheek'), lining);
   farSide.position.set(-GX + 0.006, 0, WIN_Z);
   shell.add(farSide);
   const hideFarSide = () => { farSide.position.x = (Math.sin(rig.rotation.y) > 0 ? 1 : -1) * (GX - 0.006); }; // it swaps sides when the machine is turned around
@@ -317,27 +305,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   bead.uniforms.tint.value = new THREE.Color(0xffffff);
   bead.uniforms.base.value = 0.3;
   bead.uniforms.edge.value = 0.7;
-  const arcPath = new THREE.CatmullRomCurve3(new THREE.EllipseCurve(0, 0, WIN_R, WIN_R, -WIN_A, WIN_A).getPoints(24).map((p) => new THREE.Vector3(0, p.y, p.x)));
-  const arcGeo = new THREE.TubeGeometry(arcPath, 32, 0.032, 10);
-  for (const side of [-1, 1]) {
-    const edge = new THREE.Mesh(arcGeo, bead);
-    edge.position.set(side * GX, 0, WIN_Z);
-    const back = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, WIN_H, 10), bead);
-    back.position.set(side * GX, 0, D / 2 - SHELL);
-    shell.add(edge, back);
-    for (const end of [-1, 1]) { // where the side panel meets the cap and the sill
-      const run = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, SHELL, 10), bead);
-      run.rotation.x = Math.PI / 2;
-      run.position.set(side * GX, end * WIN_H / 2, D / 2 - SHELL / 2);
-      shell.add(run);
-    }
-  }
-  for (const end of [-1, 1]) {
-    const run = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, GX * 2, 10), bead);
-    run.rotation.z = Math.PI / 2;
-    run.position.set(0, end * WIN_H / 2, D / 2);
-    shell.add(run);
-  }
+  shell.add(new THREE.Mesh(shape('shell_beads'), bead));
   // reflections painted onto the curve itself, so they bend with it
   const shine = document.createElement('canvas');
   shine.width = 512; // runs bottom to top of the window
@@ -370,12 +338,10 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   shell.add(shineMesh);
   shell.traverse((o) => { if (o.isMesh) o.renderOrder = o === shineMesh ? 5 : o.material === bead ? 4 : 3; });
   // the floor of the container
-  const binFloor = add(new THREE.Mesh(new THREE.PlaneGeometry(W - 0.04, D - 0.1), new THREE.MeshStandardMaterial({ color: 0xf3b7b3, roughness: 1 })), 0, BIN.floor + 0.002, 0.05);
-  binFloor.rotation.x = -Math.PI / 2;
+  const binFloor = add(new THREE.Mesh(shape('bin_floor'), new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true })), 0, 0, 0);
   binFloor.receiveShadow = true;
-  // the hole the capsules leave by, usually buried under them
+  // the hole the capsules leave by, usually buried under them: a shallow dish in the floor, its tones painted on
   const HOLE = { x: 0, z: 0.14 };
-  for (const [r, tone] of [[0.3, 0xdc9a99], [0.25, 0x9c4450]]) { const ring = add(new THREE.Mesh(new THREE.CircleGeometry(r, 36), new THREE.MeshStandardMaterial({ color: tone, roughness: 1 })), HOLE.x, BIN.floor + (r > 0.26 ? 0.004 : 0.006), HOLE.z); ring.rotation.x = -Math.PI / 2; }
 
   // ---------- printed art: display card, stickers, decals ----------
   function art(w, h, paint, scale = 256) {
@@ -421,21 +387,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
 
   // a floppy Santa hat perched on the lid
   const hat = new THREE.Group();
-  const profile = [[0.62, 0], [0.6, 0.2], [0.52, 0.48], [0.4, 0.74], [0.26, 0.96], [0.12, 1.12], [0, 1.2]].map(([x, y]) => new THREE.Vector2(x, y));
-  const coneGeo = new THREE.LatheGeometry(new THREE.SplineCurve(profile).getPoints(24), 40);
-  { // let the tip flop over to one side
-    const p = coneGeo.attributes.position;
-    for (let i = 0; i < p.count; i++) { const t = p.getY(i) / 1.2; p.setX(i, p.getX(i) + 0.6 * t * t * t); p.setY(i, p.getY(i) - 0.34 * t * t * t); }
-    coneGeo.computeVertexNormals();
-  }
-  const cone = solid(new THREE.Mesh(coneGeo, red));
-  const brim = solid(new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.17, 16, 44), trim));
-  brim.rotation.x = Math.PI / 2;
-  brim.position.y = 0.06;
-  const pom = ball(0.19, trim);
-  pom.position.set(0.62, 0.9, 0);
-  hat.add(cone, brim, pom);
-  for (const part of [cone, brim, pom]) part.castShadow = false; // keep its shadow off the capsules
+  const cone = part('hat_cone', red, false); // the hat casts no shadow, to keep it off the capsules
+  const fur = part('hat_trim', trim, false); // the brim and the bobble
+  hat.add(cone, fur);
   hat.scale.setScalar(0.6);
   add(hat, 0.2, SEAM + TOP_H + 0.22, 0.2).rotation.z = HAT_TILT;
 
@@ -495,30 +449,23 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   // Nothing on the page points at it. Drag the machine sideways and it turns around.
   const BOARD = { w: 1.24, h: 1.6, y: BASE + LOW_H / 2 + 0.02, scale: 300 };
   const BACK = -D / 2;
-  add(slab(BOARD.w + 0.12, BOARD.h + 0.12, 0.05, 0.14, clay(CREAM)), 0, BOARD.y, BACK - 0.012);
   let paintBoard = () => {};
   const board = art(BOARD.w, BOARD.h, (g, w, h) => paintBoard(g, w, h), BOARD.scale);
   board.rotation.y = Math.PI;
   add(board, 0, BOARD.y, BACK - 0.04);
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-    const screw = add(disc3(0.028, 0.02, satin(BUTTER), 16), sx * (BOARD.w / 2 + 0.005), BOARD.y + sy * (BOARD.h / 2 + 0.005), BACK - 0.04);
-    screw.castShadow = false;
-  }
-  for (let i = 0; i < 4; i++) { const slot = add(new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.05), flat(0xc94a52)), 0, SEAM + 0.5 + i * 0.13, BACK - 0.001); slot.rotation.y = Math.PI; }
+  add(part('screws', satin(BUTTER), false), 0, 0, 0);
   const HOME_POS = new THREE.Vector3(0, 4.5, 11.6);
   const HOME_LOOK = new THREE.Vector3(0, 2.22, 0);
   const DRAW_POS = new THREE.Vector3(0, BOARD.y, D / 2 + 3.95); // close and square-on, for writing
   const DRAW_LOOK = new THREE.Vector3(0, BOARD.y, 0);
 
   // ---------- coin unit: lamp, slot, price label and return button on one long pill ----------
-  add(slab(1.2, 0.44, 0.08, 0.22, clay(CREAM)), 0, SLOT.y, FRONT - 0.01);
   const ledMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.4, emissive: 0x000000 });
-  add(disc3(0.058, 0.03, clay(SNOW), 24), -0.42, SLOT.y, FRONT + 0.03);
-  const lamp = add(ball(0.04, ledMat, 1, 1, 0.7), -0.42, SLOT.y, FRONT + 0.045);
-  lamp.castShadow = false;
-  const funnel = add(slab(0.2, 0.5, 0.07, 0.07, satin(BUTTER)), SLOT.x, SLOT.y, FRONT + 0.04); // chunky lips that guide the coin
-  const slit = add(new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.3), flat(PLUM)), SLOT.x, SLOT.y, FRONT + 0.078);
-  funnel.add(slit); slit.position.set(0, 0, 0.038); // the slit rides on the lips, which breathe while they wait for a token
+  add(part('lamp_seat', clay(SNOW)), -0.42, SLOT.y, FRONT + 0.03);
+  const lamp = add(part('lamp', ledMat, false), -0.42, SLOT.y, FRONT + 0.045);
+  const funnel = add(part('funnel', satin(BUTTER)), SLOT.x, SLOT.y, FRONT + 0.04); // chunky lips that slope in to guide the coin
+  add(new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.3), flat(PLUM)), 0, 0, 0.012, funnel); // the slit lies at the bottom of the lips, which breathe while they wait for a token
+  const slotAt = add(new THREE.Object3D(), 0, 0, 0.038, funnel); // where a finger and a token aim: the opening, level with the lips
   const slotGlow = art(0.42, 0.72, (g, w, h) => {
     g.lineWidth = w * 0.09; g.strokeStyle = '#FFF2B8';
     g.beginPath(); g.roundRect(w * 0.14, h * 0.1, w * 0.72, h * 0.8, w * 0.26); g.stroke();
@@ -534,7 +481,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     g.fillText(labels.price || 'FREE', w / 2, h / 2 + 1);
   });
   add(tag, 0.14, SLOT.y, FRONT + 0.034);
-  const returnBtn = add(ball(0.06, clay(MINT), 1, 1, 0.6), 0.44, SLOT.y, FRONT + 0.035);
+  const returnBtn = add(part('return_btn', clay(MINT)), 0.44, SLOT.y, FRONT + 0.035);
   // picture instructions under the window: coin, turn, capsule
   const steps = art(1.1, 0.13, (g, w, h) => {
     pill(g, 0, 0, w, h, h / 2, 'rgba(255,248,238,.95)');
@@ -578,34 +525,22 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   });
   add(ringArt(0.64, 0.262, 0.298, 12), CHUTE.x, CHUTE.y, D / 2 + 0.004);
   add(ringArt(0.96, 0.418, 0.458, 24), DIAL.x, DIAL.y, D / 2 + 0.004);
-  add(new THREE.Mesh(new THREE.CircleGeometry(0.21, 40), flat(PLUM)), CHUTE.x, CHUTE.y, FRONT - 0.027);
-  add(solid(new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.045, 14, 48), clay(CREAM))), CHUTE.x, CHUTE.y, FRONT - 0.02);
   const flapHinge = new THREE.Group();
   add(flapHinge, CHUTE.x, CHUTE.y + 0.18, FRONT + 0.01);
   const mouth = add(new THREE.Object3D(), CHUTE.x, CHUTE.y - 0.03, FRONT + 0.25); // where a capsule comes to rest in the doorway
-  const domeGeo = new THREE.SphereGeometry(0.24, 32, 10, 0, Math.PI * 2, 0, 1.05); // a shallow clear dome
-  domeGeo.scale(1, 0.5, 1);
-  domeGeo.translate(0, -0.24 * Math.cos(1.05) * 0.5, 0);
-  domeGeo.rotateX(Math.PI / 2);
-  const flap = new THREE.Mesh(domeGeo, new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, roughness: 0.08, clearcoat: 1, envMapIntensity: 2, depthWrite: false, side: THREE.DoubleSide }));
+  const flap = new THREE.Mesh(shape('door_flap'), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, roughness: 0.08, clearcoat: 1, envMapIntensity: 2, depthWrite: false, side: THREE.DoubleSide })); // a shallow clear dome
   flap.position.y = -0.18;
   flap.renderOrder = 7;
   flapHinge.add(flap);
-  const pull = ball(0.04, clay(SNOW), 1.5, 0.8, 0.8);
+  const pull = part('door_pull', clay(SNOW));
   pull.position.set(0, -0.34, 0.04);
   flapHinge.add(pull);
 
   // ---------- the handle ----------
-  add(new THREE.Mesh(new THREE.CircleGeometry(0.36, 48), flat(0xd9505a)), DIAL.x, DIAL.y, FRONT - 0.027);
-  add(solid(new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.05, 14, 56), clay(CREAM))), DIAL.x, DIAL.y, FRONT - 0.02);
-  const glow = new THREE.Mesh(new THREE.TorusGeometry(0.435, 0.022, 10, 56), new THREE.MeshBasicMaterial({ color: 0xfff2b8, transparent: true, opacity: 0 }));
+  const glow = new THREE.Mesh(shape('dial_glow'), new THREE.MeshBasicMaterial({ color: 0xfff2b8, transparent: true, opacity: 0 }));
   add(glow, DIAL.x, DIAL.y, FRONT + 0.005);
   const dial = new THREE.Group();
   add(dial, DIAL.x, DIAL.y, FRONT);
-  const knurl = solid(new THREE.Mesh(new THREE.TorusGeometry(0.265, 0.038, 14, 48), clay(SNOW)));
-  knurl.position.z = 0.06;
-  const dialFace = disc3(0.285, 0.12, clay(SNOW), 48);
-  dialFace.position.z = 0.03;
   const decal = art(0.53, 0.53, (g, w) => { // printed arrows: this way round
     g.translate(w / 2, w / 2);
     g.strokeStyle = '#EF6567'; g.fillStyle = '#EF6567'; g.lineWidth = w * 0.05; g.lineCap = 'round';
@@ -617,29 +552,15 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     }
   });
   decal.position.z = 0.092;
-  const grip = solid(new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.36, 8, 20), clay(BUTTER, { roughness: 0.6 })));
-  grip.rotation.z = Math.PI / 2;
-  grip.position.z = 0.17;
-  const cap = ball(0.05, clay(SNOW), 1, 1, 0.6);
-  cap.position.z = 0.27;
-  dial.add(knurl, dialFace, decal, grip, cap);
+  // the knob with its rounded rim and the little cap at its middle, then the bar you turn it by
+  dial.add(part('dial_knob', clay(SNOW)), decal, part('dial_grip', clay(BUTTER, { roughness: 0.6 })));
 
   const { capsule } = capsuleKit();
 
   // ---------- the token ----------
   const coin = new THREE.Group();
   const gold = new THREE.MeshPhysicalMaterial({ color: 0xffd35a, roughness: 0.38, metalness: 0.35, clearcoat: 0.4, envMapIntensity: 2 });
-  coin.add(disc3(0.1, 0.022, gold, 40));
-  const star = new THREE.Shape();
-  for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + Math.PI / 2; const rr = i % 2 ? 0.028 : 0.06; star[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); }
-  const starGeo = new THREE.ExtrudeGeometry(star, { depth: 0.006, bevelEnabled: false });
-  for (const side of [1, -1]) {
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.086, 0.012, 8, 40), gold);
-    rim.position.z = side * 0.011;
-    const s = new THREE.Mesh(starGeo, gold);
-    s.position.z = side > 0 ? 0.011 : -0.017;
-    coin.add(rim, s);
-  }
+  coin.add(part('coin', gold)); // the disc, a raised rim on both faces and a star standing proud of each
   coin.visible = false;
   rig.add(coin);
   const coinTone = (kind) => gold.color.set(kind === 'mint' ? 0x6fd3a2 : 0xffd35a); // the stray token is mint, a person's own is gold
@@ -830,7 +751,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   const fidgets = [
     { name: 'return', parts: [returnBtn], act() { tween(220, (k) => { returnBtn.position.z = FRONT + 0.035 - Math.sin(k * Math.PI) * 0.03; }); } },
     { name: 'door', parts: [flap, pull], act() { tween(700, (k) => { flapHinge.rotation.x = -Math.sin(k * Math.PI) * 0.75 * (1 - k * 0.4); }); } },
-    { name: 'hat', parts: [cone, brim, pom], act() { tween(900, (k) => { hat.rotation.z = HAT_TILT + Math.sin(k * Math.PI * 5) * 0.25 * (1 - k); }); } },
+    { name: 'hat', parts: [cone, fur], act() { tween(900, (k) => { hat.rotation.z = HAT_TILT + Math.sin(k * Math.PI * 5) * 0.25 * (1 - k); }); } },
     { name: 'lock', parts: [lock], act() { tween(360, (k) => { lock.rotation.y = Math.sin(k * Math.PI) * 0.9; }); } },
     { name: 'lamp', parts: [lamp], act() { if (mode === 'free') blink(); } },
     { name: 'sticker', parts: [sticker], act() { tween(520, (k) => { sticker.rotation.z = -0.14 + Math.sin(k * Math.PI * 4) * 0.22 * (1 - k); }); } },
@@ -868,7 +789,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
       if (mode !== 'locked') emit('grab');
       return;
     }
-    if (within(slit, 0.2, ev, rect)) { if (mode === 'free') blink(); emit('fidget', 'slot'); return; }
+    if (within(slotAt, 0.2, ev, rect)) { if (mode === 'free') blink(); emit('fidget', 'slot'); return; }
     for (const f of fidgets) {
       if (hits(f.parts)) { f.act(); emit('fidget', f.name); return; }
     }
@@ -931,7 +852,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     ray.setFromCamera(ndc, camera);
     if (inking) { canvas.style.cursor = boardPoint() ? 'crosshair' : ''; return; }
     if (facing() === 'back') { canvas.style.cursor = 'grab'; return; }
-    canvas.style.cursor = within(dial, 0.42, ev, rect) ? 'grab' : within(slit, 0.2, ev, rect) || fidgets.some((f) => hits(f.parts)) || hits([shell]) ? 'pointer' : '';
+    canvas.style.cursor = within(dial, 0.42, ev, rect) ? 'grab' : within(slotAt, 0.2, ev, rect) || fidgets.some((f) => hits(f.parts)) || hits([shell]) ? 'pointer' : '';
   });
   const letGo = (ev) => {
     if (pen) { pen = false; emit('ink', { phase: 'end' }); return; }
@@ -1127,7 +1048,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     const doorAt = onScreen(mouth, rect);
     mouth.getWorldPosition(tmp2).add(tmp.set(0.185, 0, 0).applyQuaternion(rig.quaternion)).project(camera);
     const doorSize = Math.abs(rect.left + ((tmp2.x + 1) / 2) * rect.width - doorAt.x);
-    return { slot: { ...onScreen(slit, rect), size: rect.height * 0.047 }, dial: onScreen(dial, rect), door: { ...doorAt, size: doorSize }, ret: onScreen(returnBtn, rect) };
+    return { slot: { ...onScreen(slotAt, rect), size: rect.height * 0.047 }, dial: onScreen(dial, rect), door: { ...doorAt, size: doorSize }, ret: onScreen(returnBtn, rect) };
   }
   const slotPoint = () => points().slot;
   // The token turns edge-on, slips into the slot and unlocks the handle. Resolves once it is in.
@@ -1239,7 +1160,7 @@ export function createLoose(canvas, { reduced = false } = {}) {
   light(scene, renderer);
   const camera = new THREE.OrthographicCamera(0, 1, 0, -1, -3000, 3000);
   camera.position.z = 1000;
-  const { capsule } = capsuleKit();
+  const { capsule } = capsuleKit(true);
   let W = 1, H = 1;
   function resize() {
     W = window.innerWidth;
@@ -1387,13 +1308,14 @@ export function createLoose(canvas, { reduced = false } = {}) {
     open() {
       if (!cap) return Promise.resolve();
       state = 'float';
-      const { lid, base, deck, band, roll: paper } = parts;
+      const { lid, base, roll: paper } = parts;
       return tween(460, (k) => {
         const e = 1 - (1 - k) * (1 - k);
         lid.position.set(-0.5 * e, 2.6 * e, 0);
         lid.rotation.z = 0.9 * e;
         lid.scale.setScalar(1 - 0.5 * k * k);
-        for (const part of [base, deck, band]) { part.position.y = -2.4 * k * k; part.scale.setScalar(1 - 0.4 * k * k); }
+        base.position.y = -2.4 * k * k;
+        base.scale.setScalar(1 - 0.4 * k * k);
         paper.position.y = 0.3 + 0.9 * e;
         paper.rotation.set(0.25 * (1 - e), 0, -0.5 * (1 - e));
         paper.scale.setScalar((1 + 0.7 * e) * (k > 0.75 ? Math.max(0.01, 1 - (k - 0.75) * 4) : 1));
