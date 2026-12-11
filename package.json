@@ -14,7 +14,8 @@
     "test": "node tests/selftest.mjs"
   },
   "dependencies": {
-    "@vercel/blob": "^2.9.0"
+    "@vercel/blob": "^2.9.0",
+    "@vercel/functions": "^4.0.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
