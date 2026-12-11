@@ -80,7 +80,7 @@ The person pasting is told, right there, who will be able to open it and when.
 | The maker | Their own link and wrap, and who it is for | The same |
 | The person it is for | A wrapped gift with their name on it. Not the link, the name of the gift, or the maker | The link, the name and the line. The maker only if the organizer switched that on |
 | Others in the party | A wrapped gift tagged "For Ben" | The same, and the link once Ben has unwrapped it (question 2). The maker only if switched on |
-| The organizer | The same as others, plus how many gifts are in and which people have not pasted one yet | The same |
+| The organizer | The same as others, plus how many gifts are in. Who is still missing only once all the others are in (question 4) | The same |
 | A stranger with the invite link | Names only, as today. Nothing about gifts | The same |
 
 The server sends a link only to people who are allowed to see it at that moment. It is never in the page
