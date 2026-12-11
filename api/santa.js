@@ -1,7 +1,7 @@
 // Gacha Santa API. One endpoint, POST { action, ... }. Anyone can start a party; no accounts.
 // Matches never leave the server except to the person they belong to.
 import crypto from 'node:crypto';
-import { readGame, createGame, writeGame, deleteGame, Conflict, storageKind } from '../lib/store.js';
+import { readGame, createGame, writeGame, deleteGame, Conflict, storageKind, KEEP_DAYS } from '../lib/store.js';
 import { partySlug, SLUG_PATTERN } from '../lib/words.js';
 
 const MAX_PLAYERS = 40;
@@ -480,10 +480,12 @@ async function readWall() {
   const cur = await readGame(WALL);
   return cur || { data: { notes: [] }, etag: null };
 }
+const UNCHANGED = Symbol('nothing to write'); // a change that turned out to change nothing marks its answer with this
 async function changeWall(fn) {
   for (let i = 0; i < 6; i++) {
     const cur = await readWall();
     const out = fn(cur.data);
+    if (out && out[UNCHANGED]) return out;
     try {
       if (cur.etag === null) await createGame(WALL, cur.data); else await writeGame(WALL, cur.data, cur.etag);
       return out;
@@ -535,6 +537,56 @@ actions['wall-clean'] = async (b) => {
   return changeWall((wall) => {
     wall.notes = typeof b.id === 'string' ? wall.notes.filter((n) => n.id !== b.id) : [];
     return { left: wall.notes.length };
+  });
+};
+
+// ---------- the machine's look ----------
+// Two things about the machine are the same for every visitor and can be changed from behind its back door:
+// the color of its lamp and the cap on its coin return button (docs/proposal-key-and-pen.md). The choices are
+// the two short lists below and nothing else: nothing typed, nothing uploaded. They are kept with the notes as
+// two words and the time of the last change. Nothing about who chose them.
+const LOOK = {
+  lamp: ['off', 'amber', 'pink', 'periwinkle', 'butter'], // never red or green: on the lamp those mean "wait" and "go"
+  cap: ['dome', 'star', 'heart', 'square', 'dish'],
+}; // the first of each list is the default
+const LOOK_GAP = 5e3; // the whole site takes one change every five seconds
+const LOOK_KEEP = KEEP_DAYS * 864e5; // both go back to the defaults this long after the last change to either
+const LOOK_FRESH = 12 * 3600; // seconds the network may hand out its copy of the read before asking storage again
+const LOOK_STALE = 600; // and for this long after that, while it fetches a new copy in the background
+// The look as it stands at a given moment. A stored look older than 60 days counts as never set.
+function lookOf(wall, now) {
+  const k = wall.look;
+  const live = Boolean(k) && typeof k === 'object' && Number.isFinite(k.at) && now - k.at < LOOK_KEEP;
+  const word = (part) => (live && LOOK[part].includes(k[part]) ? k[part] : LOOK[part][0]);
+  return { lamp: word('lamp'), cap: word('cap'), at: live ? k.at : 0 };
+}
+const lookAnswer = (look) => ({ lamp: look.lamp, cap: look.cap });
+// What every visitor's page asks for: the two words. While the board is closed (WALL_OFF=1) they are the
+// defaults, and storage is not read. "fresh" is how long the network may keep the answer.
+async function lookView() {
+  if (wallOff()) return { answer: { lamp: LOOK.lamp[0], cap: LOOK.cap[0], off: true }, fresh: LOOK_FRESH };
+  const now = Date.now();
+  const look = lookOf((await readWall()).data, now);
+  // Never promise the network a copy for longer than the look has left before it goes back to the defaults.
+  const left = look.at ? Math.ceil((look.at + LOOK_KEEP - now) / 1000) : LOOK_FRESH;
+  return { answer: lookAnswer(look), fresh: Math.max(1, Math.min(LOOK_FRESH, left)) };
+}
+// Plug the lamp wire into another color, or seat another cap. One setting per request; the last one in stands.
+actions.look = async (b, ctx) => {
+  if (wallOff()) fail(403, 'wall_off', 'The back of the machine is closed for now.');
+  const part = typeof b.part === 'string' && Object.hasOwn(LOOK, b.part) ? b.part : '';
+  if (!part || typeof b.value !== 'string' || !LOOK[part].includes(b.value)) fail(400, 'bad_look', 'That is not one of the choices.');
+  slowDown(ctx, 'look', 10, 10);
+  return changeWall((wall) => {
+    const now = Date.now();
+    const look = lookOf(wall, now);
+    if (look[part] === b.value) return { [UNCHANGED]: true, ...lookAnswer(look) };
+    // The brake is the stored time itself, so it holds across every copy of the server. Two requests that reach
+    // storage at the same instant are put in order by the conditional write, and the second one meets the brake.
+    if (Math.abs(now - look.at) < LOOK_GAP) fail(429, 'machine_busy', 'Give the machine a minute.');
+    look[part] = b.value;
+    wall.look = { lamp: look.lamp, cap: look.cap, at: now };
+    return lookAnswer(look);
   });
 };
 
@@ -625,6 +677,15 @@ export default async function handler(req, res) {
         // (?door=1 is the same read under the name a page built for the door uses.)
         res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=20, stale-while-revalidate=120');
         return res.status(200).json(await wallView());
+      }
+      if (req.query && Object.hasOwn(req.query, 'look')) {
+        // Every visitor's page asks this, so the network keeps the answer for hours and storage is read rarely.
+        // Only the exact address is answered: extra words in it would each be a new copy and a new read.
+        if (req.query.look !== '1' || Object.keys(req.query).length !== 1) fail(400, 'bad_request', 'Ask for ?look=1 and nothing else.');
+        const { answer, fresh } = await lookView();
+        // Set only now, after storage answered: an error must never be kept by the network for hours.
+        res.setHeader('Cache-Control', `public, max-age=0, s-maxage=${fresh}, stale-while-revalidate=${LOOK_STALE}`);
+        return res.status(200).json(answer);
       }
       return res.status(200).json({ ok: true, service: 'gacha-santa', storage: storageKind(), email: emailEnabled() });
     }

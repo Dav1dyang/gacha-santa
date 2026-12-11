@@ -130,6 +130,122 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   await wipe();
   check('the board is empty again', (await wallOf()).length === 0);
 }
+
+// The machine's look: the color of its lamp and the cap on its coin return button, the same for every visitor.
+{
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const { readGame, writeGame } = await import('../lib/store.js');
+  const stored = async () => (await readGame('_wall')).data;
+  // The brake, the limit per network and the 60 day rule are all about waiting, so this part steps the clock by hand.
+  const realNow = Date.now;
+  let ahead = 0;
+  Date.now = () => realNow() + ahead;
+  const later = (ms) => { ahead += ms; };
+  const SEC = 1e3, MIN = 60e3, HOUR = 36e5, DAY = 864e5;
+  const LAMPS = ['off', 'amber', 'pink', 'periwinkle', 'butter'];
+  const CAPS = ['dome', 'star', 'heart', 'square', 'dish'];
+  const LOOK_CACHE = 'public, max-age=0, s-maxage=43200, stale-while-revalidate=600';
+  const set = (ip, part, value) => call('POST', { ip, body: { action: 'look', part, value } });
+  const look = () => call('GET', { query: { look: '1' } });
+  const lookNow = async () => (await look()).data;
+
+  const first = await look();
+  check('the machine starts with its lamp off and a dome cap', first.status === 200 && same(first.data, { lamp: 'off', cap: 'dome' }));
+  check('the network keeps the look for hours and the browser does not keep it', first.headers['cache-control'] === LOOK_CACHE);
+  const odd = await call('GET', { query: { look: '1', x: '7' } });
+  check('only the exact address is answered, so storage cannot be read at will', odd.status === 400 && odd.headers['cache-control'] === 'no-store'
+    && (await call('GET', { query: { look: '2' } })).status === 400 && (await call('GET', { query: { look: ['1', '1'] } })).status === 400);
+
+  // The allowed values, and nothing else.
+  let all = true;
+  for (const [i, lamp] of [...LAMPS.slice(1), LAMPS[0]].entries()) { later(6 * SEC); const r = await set(`198.51.102.${i}`, 'lamp', lamp); all = all && r.status === 200 && r.data.lamp === lamp && (await lookNow()).lamp === lamp; }
+  check('every lamp color on the list can be set', all);
+  all = true;
+  for (const [i, cap] of [...CAPS.slice(1), CAPS[0]].entries()) { later(6 * SEC); const r = await set(`198.51.102.${10 + i}`, 'cap', cap); all = all && r.status === 200 && r.data.cap === cap && (await lookNow()).cap === cap; }
+  check('every button cap on the list can be set', all);
+  later(6 * SEC);
+  const bad = [
+    { part: 'lamp', value: 'red' }, { part: 'lamp', value: 'green' }, { part: 'lamp', value: 'star' }, { part: 'cap', value: 'pink' },
+    { part: 'lamp', value: 'Pink' }, { part: 'lamp', value: ' pink' }, { part: 'lamp', value: '' }, { part: 'lamp' }, { part: 'lamp', value: 2 },
+    { part: 'lamp', value: ['pink'] }, { part: 'lamp', value: { pink: true } }, { part: 'lamp', value: null }, { part: 'lamp', value: '#ff66aa' },
+    { part: 'lamp', value: 'pink'.repeat(500) }, { part: 'lamp', value: '<b>pink</b>' }, { part: 'color', value: 'pink' }, { part: 'constructor', value: 'pink' },
+    { part: '__proto__', value: 'pink' }, { part: 'toString', value: 'pink' }, { part: ['lamp'], value: 'pink' }, { value: 'pink' }, { lamp: 'pink' },
+    { lamp: 'pink', cap: 'star' }, {},
+  ];
+  let refusedAll = true;
+  for (const body of bad) { const r = await call('POST', { ip: '198.51.103.1', body: { action: 'look', ...body } }); refusedAll = refusedAll && r.status === 400 && r.data.error.code === 'bad_look'; }
+  check('anything that is not on the lists is refused', refusedAll && same(await lookNow(), { lamp: 'off', cap: 'dome' }));
+  check('a refused value does not count against the network', (await set('198.51.103.1', 'lamp', 'pink')).status === 200);
+
+  // Last one in stands, and the whole site takes one change every few seconds.
+  const behind = await set('198.51.104.2', 'lamp', 'amber');
+  check('a change right behind another is told to wait', behind.status === 429 && behind.data.error.code === 'machine_busy' && (await lookNow()).lamp === 'pink');
+  check('the wait is for the machine, not for each setting', (await set('198.51.104.3', 'cap', 'star')).status === 429);
+  later(4 * SEC);
+  check('four seconds is still too soon', (await set('198.51.104.2', 'lamp', 'amber')).status === 429);
+  later(SEC + 1);
+  const second = await set('198.51.104.2', 'lamp', 'amber');
+  check('two changes in a row: the later one stands', second.status === 200 && same(second.data, { lamp: 'amber', cap: 'dome' }) && same(await lookNow(), { lamp: 'amber', cap: 'dome' }));
+  later(6 * SEC);
+  const pair = await Promise.all([set('198.51.104.4', 'lamp', 'butter'), set('198.51.104.5', 'lamp', 'periwinkle')]);
+  const won = pair.find((r) => r.status === 200);
+  check('two at the same instant: one is taken, the other is told to wait', pair.map((r) => r.status).sort().join() === '200,429' && pair.find((r) => r.status === 429).data.error.code === 'machine_busy' && (await lookNow()).lamp === won.data.lamp);
+  later(6 * SEC);
+  const stamp = (await stored()).look.at;
+  later(6 * SEC);
+  const again = await set('198.51.104.6', 'lamp', won.data.lamp);
+  check('choosing what is already there is fine and writes nothing', again.status === 200 && same(again.data, won.data) && (await stored()).look.at === stamp);
+
+  // About 10 changes in 10 minutes for one network.
+  let taken = 0;
+  let over = null;
+  for (let i = 0; i < 11; i++) { later(6 * SEC); const r = await set('198.51.105.1', 'cap', CAPS[1 + (i % 4)]); if (r.status === 200) taken++; else over = r; }
+  check('one network gets 10 changes in 10 minutes', taken === 10 && over && over.status === 429 && over.data.error.code === 'slow_down');
+  later(6 * SEC);
+  check('another network is not held up by that', (await set('198.51.105.2', 'cap', 'dome')).status === 200);
+  later(10 * MIN);
+  check('and the first network may go on ten minutes later', (await set('198.51.105.1', 'cap', 'heart')).status === 200);
+
+  const kept = await stored();
+  check('what is stored for the machine is two words and a time', Object.keys(kept).sort().join() === 'look,notes' && Object.keys(kept.look).sort().join() === 'at,cap,lamp'
+    && typeof kept.look.at === 'number' && !JSON.stringify(kept).includes('198.51.'));
+
+  // The owner's switch for the board closes the machine's back too.
+  const open = await lookNow();
+  process.env.WALL_OFF = '1';
+  later(6 * SEC);
+  const shut = await look();
+  check('with the board closed the look reads as the defaults', same(shut.data, { lamp: 'off', cap: 'dome', off: true }) && shut.headers['cache-control'] === LOOK_CACHE);
+  const shutSet = await set('198.51.106.1', 'lamp', 'pink');
+  check('and nothing can be changed', shutSet.status === 403 && shutSet.data.error.code === 'wall_off');
+  delete process.env.WALL_OFF;
+  check('it is as it was when the board opens again', same(await lookNow(), open));
+
+  // Both settings go back to the defaults 60 days after the last change to either.
+  later(6 * SEC);
+  await set('198.51.107.1', 'lamp', 'pink');
+  later(30 * DAY);
+  await set('198.51.107.2', 'cap', 'star');
+  later(59 * DAY);
+  check('a change to one setting keeps both for another 60 days', same(await lookNow(), { lamp: 'pink', cap: 'star' }));
+  later(DAY - HOUR);
+  const lastHour = Number(/s-maxage=([0-9]+)/.exec((await look()).headers['cache-control'])[1]);
+  check('near the end the network is told to keep its copy only as long as the look has left', lastHour > 3590 && lastHour <= 3600);
+  later(HOUR);
+  const lapsed = await look();
+  check('60 days after the last change both are back to the defaults', same(lapsed.data, { lamp: 'off', cap: 'dome' }) && lapsed.headers['cache-control'] === LOOK_CACHE);
+  check('a choice made after that does not bring the old one back', same((await set('198.51.107.3', 'cap', 'heart')).data, { lamp: 'off', cap: 'heart' }));
+
+  // The old board is untouched by all of this.
+  const board = await call('GET', { query: { wall: '1' } });
+  check('the board read knows nothing of the look', same(board.data, { notes: [] }));
+
+  // Put the clock back, and leave no look behind for whatever runs next.
+  const cur = await readGame('_wall');
+  delete cur.data.look;
+  await writeGame('_wall', cur.data, cur.etag);
+  Date.now = realNow;
+}
 process.env.WALL_OFF = '1';
 check('the board can be switched off', (await call('POST', { ip: '203.0.113.64', body: { action: 'wall', strokes: [line(0, [1, 1, 9, 9])] } })).status === 403 && (await call('GET', { query: { wall: '1' } })).data.off === true);
 delete process.env.WALL_OFF;
