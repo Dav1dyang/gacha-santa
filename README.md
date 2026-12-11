@@ -71,7 +71,7 @@ node tests/e2e.cjs          # in another
 | `BLOB_READ_WRITE_TOKEN` | yes | Added by the connected Blob store. Parties are stored as `parties/<address>.json`. |
 | `SELFTEST_KEY` | no | Any secret string. `GET /api/santa?selftest=<key>` then plays a whole party against real storage and cleans up after itself. |
 | `WALL_KEY` | recommended | Any secret string. Lets you wipe the public note board or take one note down (`{"action":"wall-clean","key":"..."}`), and reset or pin the machine's look (`look-reset`, `look-pin`). Without it nobody can, including you. |
-| `WALL_OFF` | no | Set to `1` to close the note board: nothing is shown and nothing can be written. The machine's look then reads as its defaults and cannot be changed. |
+| `WALL_OFF` | no | Set to `1` to close the note board: nothing is shown and nothing can be written. The machine's look then reads as its defaults and visitors cannot change it. Your own `look-reset` and `look-pin` still work while it is closed. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | no | Turns on an optional email field. When names are drawn, each person who left an address is emailed their personal link through [Resend](https://resend.com). Off on the public site: on an open site it would let strangers send mail from your domain, so only switch it on for a deployment you keep to yourself, and add email to the "What do you store?" answer. |
 
 **Using your own domain:** add it in Vercel, then change `url` in `site.config.json`. Canonical links, the sitemap, social cards and `hreflang` all follow from that one line.
