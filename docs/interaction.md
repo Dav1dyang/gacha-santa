@@ -162,6 +162,10 @@ question, so nobody has to find the button first.
 None of this is mentioned anywhere on the site. The design behind it, and the server's half, are in
 `docs/proposal-key-and-pen.md`.
 
+![From the front, round to the door, into the works, and back](img/behind-the-door.jpg)
+
+The picture is taken from the page on a phone, by a script that works the machine the way a finger would.
+
 ### What is there
 
 1. **The back of the machine is a service door.** Drag the machine sideways and it turns around. On its back
