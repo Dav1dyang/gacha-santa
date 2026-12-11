@@ -68,7 +68,7 @@ const words = (code) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 's
   }
   const en = words('en');
   const zh = words('zh-TW');
-  await card('og.png', shotEn, { title: en['hero.title'], sub: en['og.desc'].split('. ')[0] + '.', free: 'Free, no sign-up', size: 92, subTop: 388 });
+  await card('og.png', shotEn, { title: en['hero.title'], sub: en['og.desc'].split('. ')[0] + '.', free: 'Free, no account needed', size: 92, subTop: 388 });
   await card('og-zh-tw.png', shotZh, { title: zh['hero.title'].replace('抽籤', '<br>抽籤'), sub: zh['og.desc'].split('。')[0] + '。', free: '免費、免註冊', size: 96, subTop: 392 },
     'https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@400;700&display=swap');
 

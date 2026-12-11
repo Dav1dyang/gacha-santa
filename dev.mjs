@@ -21,11 +21,12 @@ const types = {
 };
 
 // The address rules in vercel.json, applied the way Vercel applies them: a rule counts when every "has"
-// condition holds and no "missing" one does. (Send an x-vercel-ip-country header to pretend to be somewhere.)
+// condition holds and no "missing" one does. A condition's value is a pattern that must match the whole
+// header or cookie, as on Vercel. (Send an x-vercel-ip-country header to pretend to be somewhere.)
 const cookiesOf = (req) => Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((pair) => pair[0]));
 function holds(cond, req) {
   const v = cond.type === 'header' ? req.headers[cond.key.toLowerCase()] : cond.type === 'cookie' ? cookiesOf(req)[cond.key] : undefined;
-  return v !== undefined && (cond.value === undefined || v === cond.value);
+  return v !== undefined && (cond.value === undefined || new RegExp(`^(?:${cond.value})$`).test(v));
 }
 const applies = (rule, pathname, req) =>
   (rule.source === '/' ? pathname === '/' : PARTY.test(pathname)) && (rule.has || []).every((c) => holds(c, req)) && !(rule.missing || []).some((c) => holds(c, req));
