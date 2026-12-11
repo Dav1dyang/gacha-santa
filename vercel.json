@@ -30,7 +30,7 @@
         {
           "type": "header",
           "key": "accept-language",
-          "value": "^[zZ][hH]-([tT][wW]|[hH][kK]|[mM][oO]|[hH][aA][nN][tT]).*$"
+          "value": "^[zZ][hH]-([tT][wW]|[hH][kK]|[mM][oO]|[hH][aA][nN][tT])( *[-,;].*)?$"
         }
       ],
       "missing": [
@@ -78,7 +78,7 @@
         {
           "type": "header",
           "key": "accept-language",
-          "value": "^[zZ][hH]-([tT][wW]|[hH][kK]|[mM][oO]|[hH][aA][nN][tT]).*$"
+          "value": "^[zZ][hH]-([tT][wW]|[hH][kK]|[mM][oO]|[hH][aA][nN][tT])( *[-,;].*)?$"
         }
       ],
       "missing": [

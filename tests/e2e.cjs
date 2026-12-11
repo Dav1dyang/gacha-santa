@@ -237,24 +237,27 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   pages.push(['Taiwan', tw]);
   await tw.goto(base + '/', { waitUntil: 'networkidle' });
   check('a visitor in Taiwan with an English phone gets the Chinese page', tw.url().endsWith('/zh-tw') && (await tw.textContent('h1')).includes('交換禮物抽籤產生器'), tw.url());
-  const twParty = await (await tw.request.get(`${base}/${slug}`)).text();
-  check('and a party link arrives in Chinese too', twParty.includes('lang="zh-Hant-TW"'));
+  const twParty = await tw.request.get(`${base}/${slug}`, { maxRedirects: 0 });
+  check('and a party link arrives in Chinese too', twParty.status() === 200 && /<html[^>]*\slang="zh-Hant-TW"/.test(await twParty.text()));
   await tw.click('[data-set-lang="en"]');
   await tw.goto(base + '/', { waitUntil: 'networkidle' });
   check('after they switch to English by hand, it stays English', tw.url() === base + '/' && (await tw.textContent('h1')).includes('Secret Santa generator'), tw.url());
-  check('on party links as well', (await (await tw.request.get(`${base}/${slug}`)).text()).includes('<html lang="en"'));
+  const twEnParty = await tw.request.get(`${base}/${slug}`, { maxRedirects: 0 });
+  check('on party links as well', twEnParty.status() === 200 && /<html[^>]*\slang="en"/.test(await twEnParty.text()));
   await twCtx.close();
   pages.pop();
   // ---------- language by browser: one that asks for Traditional Chinese first gets it from the first byte ----------
   const ask = (langs, cookie) => ana.request.get(base + '/', { maxRedirects: 0, headers: { 'accept-language': langs, ...(cookie ? { cookie } : {}) } });
-  const sentTo = async (langs, cookie) => { const r = await ask(langs, cookie); return r.status() === 307 ? r.headers().location : r.status(); };
-  check('a browser set to Traditional Chinese is sent the Chinese page', (await sentTo('zh-TW,zh;q=0.9,en-US;q=0.8')) === '/zh-tw' && (await sentTo('zh-HK')) === '/zh-tw' && (await sentTo('zh-Hant-TW,zh-Hant;q=0.9')) === '/zh-tw' && (await sentTo('zh-tw')) === '/zh-tw');
-  check('a browser that only lists it second stays in English', (await sentTo('en-US,en;q=0.9,zh-TW;q=0.8')) === 200 && (await sentTo('ja,en;q=0.8')) === 200);
-  check('and a choice made by hand still wins over the browser', (await sentTo('zh-TW,zh;q=0.9', 'gs-lang=en')) === 200);
-  const zhParty = await (await ana.request.get(`${base}/${slug}`, { headers: { 'accept-language': 'zh-TW,zh;q=0.9' } })).text();
-  check('party links arrive in Chinese for that browser too', zhParty.includes('lang="zh-Hant-TW"'));
-  const usParty = await (await ana.request.get(`${base}/${slug}`)).text();
-  check('everywhere else the first page is English', usParty.includes('<html lang="en"') && (await (await ana.request.get(base + '/', { maxRedirects: 0 })).status()) === 200);
+  const pageLang = async (r) => ((await r.text()).match(/<html[^>]*\slang="([^"]+)"/) || [])[1];
+  const sentTo = async (langs, cookie) => { const r = await ask(langs, cookie); return r.status() === 307 ? r.headers().location : r.status() === 200 ? await pageLang(r) : r.status(); };
+  const partyIn = async (langs) => { const r = await ana.request.get(`${base}/${slug}`, { maxRedirects: 0, headers: { 'accept-language': langs } }); return r.status() === 200 ? pageLang(r) : r.status(); };
+  check('a browser set to Traditional Chinese is sent the Chinese page', (await sentTo('zh-TW,zh;q=0.9,en-US;q=0.8')) === '/zh-tw' && (await sentTo('zh-HK')) === '/zh-tw' && (await sentTo('zh-MO,en;q=0.5')) === '/zh-tw' && (await sentTo('zh-Hant')) === '/zh-tw' && (await sentTo('zh-Hant-TW,zh-Hant;q=0.9')) === '/zh-tw' && (await sentTo('zh-tw')) === '/zh-tw' && (await sentTo('zh-TW ;q=1, en;q=0.5')) === '/zh-tw');
+  check('a browser that only lists it second stays in English', (await sentTo('en-US,zh-TW;q=0.9')) === 'en' && (await sentTo('ja,en;q=0.8')) === 'en' && (await sentTo('zh-Mong')) === 'en' && (await sentTo('zh-CN,zh;q=0.9')) === 'en');
+  check('and a choice made by hand still wins over the browser', (await sentTo('zh-TW,zh;q=0.9', 'gs-lang=en')) === 'en');
+  check('party links arrive in Chinese for that browser too, and in English for one that lists it second', (await partyIn('zh-TW,zh;q=0.9')) === 'zh-Hant-TW' && (await partyIn('en-US,zh-TW;q=0.9')) === 'en');
+  const usHome = await ana.request.get(base + '/', { maxRedirects: 0 });
+  const usParty = await ana.request.get(`${base}/${slug}`, { maxRedirects: 0 });
+  check('everywhere else the first page is English', usHome.status() === 200 && (await pageLang(usHome)) === 'en' && usParty.status() === 200 && (await pageLang(usParty)) === 'en');
 
   // ---------- the parties a device has joined ----------
   // A browser from before the list existed holds only a key per party and a note of the last one it opened.
