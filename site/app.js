@@ -354,7 +354,14 @@ function partyRow(p) {
       h('span', { class: 'note', id: 'ask-' + p.id }, t(P.host[p.id] === true ? 'parties.forget.ask.host' : P.host[p.id] === false ? 'parties.forget.ask' : 'parties.forget.ask.unknown', { title })),
       h('button', {
         class: 'btn small go', type: 'button', 'aria-describedby': 'ask-' + p.id,
-        onclick: () => { forget(p.id); buzz('gone'); P.ask = null; renderParties(); focusAfterForget(); },
+        onclick: () => {
+          // The question was asked about one key. If another tab has saved a different one since, nothing is
+          // forgotten and the row is drawn again, so the question can be asked about the key that is there now.
+          if (sameKey(store.get('gs:' + p.id), p.creds)) { forget(p.id); buzz('gone'); } else delete P.host[p.id];
+          P.ask = null;
+          renderParties();
+          focusAfterForget();
+        },
       }, t('parties.forget.yes')),
       h('button', { class: 'link', type: 'button', onclick: () => ask(false) }, t('cancel'))) : null);
 }
@@ -694,7 +701,14 @@ function keyGone() {
 }
 addEventListener('storage', (e) => {
   if (!e.key || !e.key.startsWith('gs:')) return;
-  if (!S.p) return renderParties();
+  if (!S.p) {
+    // Home page. What it knew about a party's key (organizer or not, a forget question half answered) was about
+    // the key that was there before.
+    const id = e.key.slice(3);
+    delete P.host[id];
+    if (P.ask === id) P.ask = null;
+    return renderParties();
+  }
   if (e.key === 'gs:' + S.p) keyGone();
   else renderOthers();
 });
