@@ -276,6 +276,43 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   later(MIN);
   check('then the look is back to the defaults and open again', same(await lookNow(), { lamp: 'off', cap: 'dome' }) && same((await set('198.51.108.5', 'lamp', 'amber')).data, { lamp: 'amber', cap: 'dome' }));
 
+  // After a change the network is told to drop its copies of the read. On Vercel the function finds the way to
+  // do that in a request context under this name; here a stand-in records what it is asked.
+  const CONTEXT = Symbol.for('@vercel/request-context');
+  const dropped = [];
+  let broken = false;
+  globalThis[CONTEXT] = { get: () => ({ purge: { dangerouslyDeleteByTag: async (tag) => { dropped.push(tag); if (broken) throw new Error('purge is down'); } } }) };
+  const tagged = await look();
+  check('the read is filed under one name at the network', tagged.headers['vercel-cache-tag'] === 'gs-look' && !('vercel-cache-tag' in odd.headers)
+    && !('vercel-cache-tag' in (await call('GET', { query: { wall: '1' } })).headers));
+  later(6 * SEC);
+  await set('198.51.109.1', 'cap', 'square');
+  check('a change drops the copies the network holds', same(dropped, ['gs-look']));
+  await set('198.51.109.2', 'cap', 'star'); // too soon
+  await set('198.51.109.2', 'cap', 'purple'); // not a choice
+  later(6 * SEC);
+  await set('198.51.109.2', 'cap', 'square'); // already there
+  process.env.WALL_OFF = '1';
+  await set('198.51.109.2', 'cap', 'star'); // closed
+  delete process.env.WALL_OFF;
+  check('a change that was refused or changed nothing drops nothing', dropped.length === 1);
+  await owner({ action: 'look-pin', on: true });
+  await set('198.51.109.2', 'cap', 'star'); // pinned
+  await owner({ action: 'look-pin', on: false });
+  await owner({ action: 'look-reset' });
+  check('the owner tools drop the copies too', same(dropped, ['gs-look', 'gs-look', 'gs-look', 'gs-look']));
+  later(6 * SEC);
+  broken = true;
+  const logged = [];
+  const realError = console.error;
+  console.error = (...args) => logged.push(args);
+  const anyway = await set('198.51.109.3', 'lamp', 'periwinkle');
+  console.error = realError;
+  broken = false;
+  check('a change stands even when the network cannot be told', anyway.status === 200 && same(anyway.data, { lamp: 'periwinkle', cap: 'dome' }) && same(await lookNow(), { lamp: 'periwinkle', cap: 'dome' })
+    && dropped.length === 5 && logged.length === 1);
+  delete globalThis[CONTEXT];
+
   // The old board is untouched by all of this.
   const board = await call('GET', { query: { wall: '1' } });
   check('the board read knows nothing of the look', same(board.data, { notes: [] }));

@@ -1,6 +1,7 @@
 // Gacha Santa API. One endpoint, POST { action, ... }. Anyone can start a party; no accounts.
 // Matches never leave the server except to the person they belong to.
 import crypto from 'node:crypto';
+import { dangerouslyDeleteByTag } from '@vercel/functions';
 import { readGame, createGame, writeGame, deleteGame, Conflict, storageKind, KEEP_DAYS } from '../lib/store.js';
 import { partySlug, SLUG_PATTERN } from '../lib/words.js';
 
@@ -554,6 +555,17 @@ const LOOK_GAP = 5e3; // the whole site takes one change every five seconds
 const LOOK_KEEP = KEEP_DAYS * 864e5; // both go back to the defaults this long after the last change to either
 const LOOK_FRESH = 12 * 3600; // seconds the network may hand out its copy of the read before asking storage again
 const LOOK_STALE = 600; // and for this long after that, while it fetches a new copy in the background
+const LOOK_TAG = 'gs-look'; // the name the network files its copies of the read under
+// After a change, tell the network to drop its copies, so the next page to ask gets the new look. This is a
+// courtesy and not a promise: if it fails, or the change came through another environment, a copy lives out its
+// 12 hours. A change that is already stored is never undone or refused because of it.
+async function lookChanged() {
+  try {
+    await dangerouslyDeleteByTag(LOOK_TAG);
+  } catch (e) {
+    console.error('look purge failed', e);
+  }
+}
 // The look as it stands at a given moment. A stored look older than 60 days counts as never set, pin and all.
 function lookOf(wall, now) {
   const k = wall.look;
@@ -581,7 +593,7 @@ actions.look = async (b, ctx) => {
   const part = typeof b.part === 'string' && Object.hasOwn(LOOK, b.part) ? b.part : '';
   if (!part || typeof b.value !== 'string' || !LOOK[part].includes(b.value)) fail(400, 'bad_look', 'That is not one of the choices.');
   slowDown(ctx, 'look', 10, 10);
-  return changeWall((wall) => {
+  const out = await changeWall((wall) => {
     const now = Date.now();
     const look = lookOf(wall, now);
     if (look.pin) fail(403, 'look_pinned', 'The machine is staying as it is for now.');
@@ -593,29 +605,35 @@ actions.look = async (b, ctx) => {
     keepLook(wall, look, now);
     return lookAnswer(look);
   });
+  if (!out[UNCHANGED]) await lookChanged();
+  return out;
 };
 // The owner's tools for the look, behind the same WALL_KEY as the board's. Neither touches a note.
 // Reset puts both settings back to the defaults. A pin stays as it was.
 actions['look-reset'] = async (b) => {
   needWallKey(b);
-  return changeWall((wall) => {
+  const out = await changeWall((wall) => {
     const now = Date.now();
     const look = { ...lookOf(wall, now), lamp: LOOK.lamp[0], cap: LOOK.cap[0] };
     keepLook(wall, look, now);
     return lookAnswer(look);
   });
+  await lookChanged();
+  return out;
 };
 // Pin (on: true) holds both settings as they are: every change is refused until the owner unpins (on: false).
 // A pin is part of the stored look, so like the look it lasts 60 days from when it was set. Pin again to renew it.
 actions['look-pin'] = async (b) => {
   needWallKey(b);
   if (typeof b.on !== 'boolean') fail(400, 'bad_look', 'Say on: true to pin, or on: false to unpin.');
-  return changeWall((wall) => {
+  const out = await changeWall((wall) => {
     const now = Date.now();
     const look = { ...lookOf(wall, now), pin: b.on };
     keepLook(wall, look, now);
     return lookAnswer(look);
   });
+  await lookChanged();
+  return out;
 };
 
 async function act(b, ctx) {
@@ -713,6 +731,7 @@ export default async function handler(req, res) {
         const { answer, fresh } = await lookView();
         // Set only now, after storage answered: an error must never be kept by the network for hours.
         res.setHeader('Cache-Control', `public, max-age=0, s-maxage=${fresh}, stale-while-revalidate=${LOOK_STALE}`);
+        res.setHeader('Vercel-Cache-Tag', LOOK_TAG);
         return res.status(200).json(answer);
       }
       return res.status(200).json({ ok: true, service: 'gacha-santa', storage: storageKind(), email: emailEnabled() });
