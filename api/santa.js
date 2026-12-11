@@ -549,13 +549,18 @@ actions['wall-clean'] = async (b) => {
 // Two things about the machine are the same for every visitor and can be changed from behind its back door:
 // the color of its lamp and the cap on its coin return button (docs/proposal-key-and-pen.md). The choices are
 // the two short lists below and nothing else: nothing typed, nothing uploaded. They are kept with the notes as
-// two words and the time of the last change, and one more flag while the owner has pinned them. Nothing about
-// who chose them.
+// two words and two times (the last change, and when the site's allowance of changes is full again), and one
+// more flag while the owner has pinned them. Nothing about who chose them.
 const LOOK = {
   lamp: ['off', 'amber', 'pink', 'periwinkle', 'butter'], // never red or green: on the lamp those mean "wait" and "go"
   cap: ['dome', 'star', 'heart', 'square', 'dish'],
 }; // the first of each list is the default
 const LOOK_GAP = 5e3; // the whole site takes one change every five seconds
+// Every stored change is a write to storage, and the free plan has few of those in a month. So the whole site
+// has an allowance: this many changes saved up, and one back this often. That is at most 12 + 240 = 252 changes
+// by visitors in any 30 days. The owner's own tools are outside it.
+const LOOK_SAVED = 12;
+const LOOK_BACK = 3 * 3600e3;
 const LOOK_KEEP = KEEP_DAYS * 864e5; // both go back to the defaults this long after the last change to either
 const LOOK_AHEAD = 10 * 60e3; // a stored time may be this far ahead of this server's clock and still be believed
 const LOOK_FRESH = 24 * 3600; // seconds the network may hand out its copy of the read before asking storage again
@@ -575,15 +580,21 @@ async function lookChanged() {
 // The look as it stands at a given moment. A stored look older than 60 days counts as never set, pin and all.
 // Servers do not share one clock, so a stored time a little ahead of this one's is taken as it is. One further
 // ahead than an honest clock could be is not believed, and counts as never set too.
+// "full" is the moment the allowance is full again. It can honestly be no further off than a whole allowance
+// from now (give or take the clocks), so a stored time beyond that is not believed either, and the allowance
+// reads as full: a bad value in storage can never lock the machine.
 function lookOf(wall, now) {
   const k = wall.look;
   const age = Boolean(k) && typeof k === 'object' && Number.isFinite(k.at) ? now - k.at : NaN;
   const live = age < LOOK_KEEP && age >= -LOOK_AHEAD;
   const word = (part) => (live && LOOK[part].includes(k[part]) ? k[part] : LOOK[part][0]);
-  return { lamp: word('lamp'), cap: word('cap'), at: live ? k.at : 0, pin: live && k.pin === true };
+  const full = live && Number.isFinite(k.full) && k.full - now <= LOOK_SAVED * LOOK_BACK + LOOK_AHEAD ? k.full : 0;
+  return { lamp: word('lamp'), cap: word('cap'), at: live ? k.at : 0, full, pin: live && k.pin === true };
 }
+// The allowance's time is kept only while it is still ahead: once it has passed, the allowance is full and
+// there is nothing to remember.
 function keepLook(wall, look, now) {
-  wall.look = { lamp: look.lamp, cap: look.cap, at: now, ...(look.pin ? { pin: true } : {}) };
+  wall.look = { lamp: look.lamp, cap: look.cap, at: now, ...(look.full > now ? { full: look.full } : {}), ...(look.pin ? { pin: true } : {}) };
 }
 const lookAnswer = (look) => ({ lamp: look.lamp, cap: look.cap, ...(look.pin ? { pinned: true } : {}) });
 // What every visitor's page asks for: the two words. While the board is closed (WALL_OFF=1) they are the
@@ -611,11 +622,17 @@ actions.look = async (b, ctx) => {
     const look = lookOf(wall, now);
     if (look.pin) fail(403, 'look_pinned', 'The machine is staying as it is for now.');
     if (look[part] === b.value) return { [UNCHANGED]: true, ...lookAnswer(look) };
+    // The allowance. Each change taken moves the time it is full again one step later, and a change is taken
+    // only while that leaves it no more than a whole allowance away. Asked before the brake: the wait here
+    // is hours, and a page told only to give the machine a minute would come back for nothing.
+    const due = Math.max(look.full, now) + LOOK_BACK;
+    if (due - now > LOOK_SAVED * LOOK_BACK) fail(429, 'machine_resting', 'The machine has been changed a lot lately. Try again in a few hours.');
     // The brake is the stored time itself, so it holds across every copy of the server. Two requests that reach
     // storage at the same instant are put in order by the conditional write, and the second one meets the brake.
     // A stored time a little ahead of this server's clock only makes the wait that much longer.
     if (now - look.at < LOOK_GAP) fail(429, 'machine_busy', 'Give the machine a minute.');
     look[part] = b.value;
+    look.full = due;
     keepLook(wall, look, now);
     return lookAnswer(look);
   });
@@ -624,7 +641,8 @@ actions.look = async (b, ctx) => {
 };
 // The owner's tools for the look, behind the same WALL_KEY as the board's. Neither touches a note, and both work
 // while the board is closed (WALL_OFF=1), so the look can be put right before it is opened again. One that
-// would change nothing writes nothing, so it does not start the 60 days again.
+// would change nothing writes nothing, so it does not start the 60 days again. The site's allowance of changes
+// is for visitors: these tools are never refused by it, take nothing from it and give nothing back to it.
 // Reset puts both settings back to the defaults. A pin stays as it was.
 actions['look-reset'] = async (b) => {
   needWallKey(b);
