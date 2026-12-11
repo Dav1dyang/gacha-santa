@@ -454,7 +454,7 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   later(30 * DAY); // long idle, so nothing of an older allowance is left to lean on
   await owner({ action: 'look-pin', on: true });
   await owner({ action: 'look-pin', on: false });
-  check('once the allowance is full again its time is no longer kept', Object.keys((await stored()).look).sort().join() === 'at,cap,lamp');
+  check('once the allowance is full again, the next change to the look leaves its time out', Object.keys((await stored()).look).sort().join() === 'at,cap,lamp');
   later(6 * SEC);
   const burst = Date.now(); // when the first of the twelve is taken
   let twelve = true;

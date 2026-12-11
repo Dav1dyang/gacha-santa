@@ -232,8 +232,8 @@ Nothing tells them how to get one.
 
 What is stored: per note, its lines, a time, and the fingerprint of a secret that stays in the phone (as
 today). For the machine, two short words and two times (the last change, and the moment the site's allowance
-of changes is full again, kept only while that is still ahead), and one yes or no while the owner has pinned
-them. No address, no device details, no account.
+of changes is full again, left out at the first change to the look after it has passed), and one yes or no
+while the owner has pinned them. No address, no device details, no account.
 
 ## 10. What it costs
 
@@ -301,11 +301,11 @@ The lists are `off`, `amber`, `pink`, `periwinkle`, `butter` for the lamp and `d
 What the page should know when it is built:
 
 - Choosing what is already there is answered like a change and writes nothing.
-- `machine_busy` clears in five seconds, so trying once more on closing the door is right. That second try
-  can be answered `machine_resting`. `slow_down` takes up to 10 minutes, and it counts tries: every ask with a
+- `machine_busy` clears in about five seconds, so trying once more on closing the door is right. That second
+  try can be answered `machine_resting`. `slow_down` takes up to 10 minutes, and it counts tries: every ask with a
   real choice in it, taken or not.
-- `machine_resting` means the whole site's allowance of changes is spent. One comes back within three hours,
-  and the answer does not say when. Do not try again on closing the door: keep the choice on the visitor's own
+- `machine_resting` means the whole site's allowance of changes is spent. One comes back within about three
+  hours (ten minutes more at worst, if two servers' clocks disagree), and the answer does not say when. Do not try again on closing the door: keep the choice on the visitor's own
   screen and say the machine is resting. When both waits apply, this is the one that is named.
 - The order a change is judged in: closed (`wall_off`), not on the list (`bad_look`), too many tries from the
   network (`slow_down`), pinned (`look_pinned`), already there (answered, nothing written), allowance spent
@@ -384,8 +384,23 @@ its copy while it fetches a new one (`stale-while-revalidate=600`). Near the end
 together are cut to the time it has left, so no copy outlives the look, and in its last second the answer is
 not kept at all. The browser keeps nothing (`max-age=0`), because a browser's copy cannot be dropped. When a
 setting changes, the server asks the network to delete its copies (they are filed under the tag `gs-look`), so
-the next page to ask gets the new look. Each change then costs one more read in each region that is asked
-afterward.
+the next page to ask gets the new look. Each change then costs one more read for every copy that is asked
+for afterward: one in each region, for each kind of request (see the `Accept` note above).
+
+With the allowance at its most, 252 changes in 30 days, the changes cost more reads than the day running out
+does:
+
+| Copies asked for between changes (regions times kinds) | Reads in 30 days, at most (252 changes and 30 days) | Share of the 10,000 |
+|---|---|---|
+| 1 | 282 | 3% |
+| 5 | 1,410 | 14% |
+| 19 | 5,358 | 54% |
+| 35 | 9,870 | 99% |
+
+This site is small, so the first rows are the likely ones. If it were asked from many regions and many kinds
+of browser between every two changes, a machine changed as often as the allowance lets it would use up the
+reads. That is a reason for the tighter of the two allowances, and for counting the kinds on the first
+deploy.
 
 The day was chosen as if that deletion never worked, for three reasons. It has not been seen working: nothing
 was deployed, and it cannot be tried on a preview, because previews share storage with the real site. A change
@@ -401,6 +416,11 @@ read at all.
 can still make every request miss the copy (a made up `Accept` header is enough), and each of those is a Blob
 read. The same is true today of the board's read and of every party page, so it is not new, but the look does
 not fix it either.
+
+**Before any deploy, a preview included.** Previews share storage with the real site, so every build that can
+reach it has to carry the allowance. A build of this branch from before the allowance was added would store
+the look without the allowance's time, and the next visitor would find the allowance full again. Nothing from
+this branch has been deployed, so no such build exists today. Deploy only from the merged commit or later.
 
 **To check on the first deploy.** None of this needs a test change on the real site, and none should be made.
 
@@ -448,13 +468,19 @@ How it works:
   hours away (12 times three hours). Nothing is counted per visitor and nothing about who asked is stored.
 - It is the stored time itself, like the five second wait, so it holds across every copy of the server.
 - The refusal is 429 `machine_resting`. It is judged before the five second wait, so a page hears of the long
-  wait first and is not sent round again for the short one. One change comes back at most three hours later.
+  wait first and is not sent round again for the short one. One change comes back about three hours later at
+  most.
 - Choosing what is already there takes nothing. A refused try takes nothing either, though it still costs a
   read.
-- The time is kept only while it is still ahead. Once it has passed, the allowance is full and the stored look
-  is two words and one time again.
+- The time stops counting the moment it has passed. It is left out of what is stored at the next change to the
+  look. Until then it sits in storage unread, and a note written in between carries it along.
 - The 252 is visitors' changes. The owner's reset and pin are outside the allowance: it never refuses them,
   and they take nothing from it and give nothing back. Each one that changes something is one more write.
+- The 252 is changes that are stored: 504 of the 2,000 "advanced operations", 25.2%. When two changes reach
+  storage in the same instant, both send a write, storage turns one away, and that one is judged again and
+  refused. Vercel's pricing page does not say whether a write that storage turns away is counted. It is not
+  counted here, and I could not rule it out. In ordinary use it is rare. Somebody who sends many at once on
+  purpose could make it common, which is one more way the limits are not a wall.
 - `npm test` asks for a change every ten minutes for 30 days, each time from another network, and counts 252
   taken and 252 writes.
 
@@ -465,6 +491,10 @@ What it means for the page. This is for whoever builds the page to settle, with 
 - So it matters more now that the page sends less: only the final choice when the door closes, not each plug
   as it is seated. A visit is then two changes at most. That changes part 7 (flows C and D), where seating is
   the moment it is sent.
+- Those two are two requests, because the write takes one setting at a time, as the brief asked. Sent
+  together, the second is answered `machine_busy` and has to be tried again five seconds later. If the page
+  is to send both on closing, either it waits and tries again, or the write learns to take both settings in
+  one request, which would also make it one change and not two. Not built.
 - `look-pin` still stops every change at once, and `WALL_OFF=1` closes notes and settings together.
 
 What the allowance does not cover: notes (12 writes in 10 minutes for one network and no limit for the site,
