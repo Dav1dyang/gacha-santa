@@ -124,7 +124,7 @@ const describe = () => { const n = Math.max(0, shown - away.length); canvas.setA
 async function loadToy() {
   try {
     const probe = document.createElement('canvas');
-    if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) return;
+    if (!probe.getContext('webgl2')) return; // the renderer needs WebGL 2: without it, nothing is fetched
     // The code and the models are fetched side by side. If either fails, the still picture stays.
     const models = fetch('/models.glb').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
     const mod = await import('/toy3d.js');
