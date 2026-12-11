@@ -117,7 +117,8 @@ delete process.env.WALL_OFF;
   check('the test can rebuild the file byte for byte', remade(() => {}).equals(glb));
   check('the page refuses a file with a shape missing', !(await reads(remade((j) => { j.nodes.find((n) => n.name === 'GS_capsule_hero_lid').name = 'GS_capsule_hero_lix'; }))));
   check('the page refuses a file cut short', !(await reads(remade(() => {}, bin.subarray(0, bin.length >> 1)))));
-  const tris = new Map(json.nodes.filter((n) => n.mesh !== undefined).map((n) => [n.name.replace(/^GS_/, ''), json.accessors[json.meshes[n.mesh].primitives[0].indices].count / 3]));
+  const drawn = json.nodes.filter((n) => n.mesh !== undefined); // every object with a shape, counted one by one: a name or a mesh used twice must show
+  const tris = new Map(drawn.map((n) => [n.name.replace(/^GS_/, ''), json.accessors[json.meshes[n.mesh].primitives[0].indices].count / 3]));
   const page = fs.readFileSync(new URL('../site/toy3d.js', import.meta.url), 'utf8');
   const asked = new Set([...page.matchAll(/\b(?:shape|part)\(\s*'([a-z_]+)'/g)].map((m) => m[1]));
   for (const size of ['capsule_', 'capsule_hero_']) for (const half of ['base', 'lid', 'roll']) asked.add(size + half); // looked up as lod + 'base'
@@ -128,7 +129,7 @@ delete process.env.WALL_OFF;
   const missing = SHAPES.filter((n) => !tris.has(n)), unused = [...tris.keys()].filter((n) => !SHAPES.includes(n));
   check(`the model file holds every shape on the list${missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''}`, missing.length === 0);
   check(`the model file holds nothing the page does not use${unused.length ? ' (unused: ' + unused.join(', ') + ')' : ''}`, unused.length === 0);
-  check('no mesh is shared by two objects', new Set(json.nodes.filter((n) => n.mesh !== undefined).map((n) => n.mesh)).size === tris.size);
+  check('no shape is in the file twice and no mesh is shared by two objects', tris.size === drawn.length && new Set(drawn.map((n) => n.mesh)).size === drawn.length);
   // a reader may trust the stated bounds (to skip drawing what is off screen), so they must be the stored whole numbers
   const bounds = json.meshes.map((m) => json.accessors[m.primitives[0].attributes.POSITION]).flatMap((a) => [...a.min, ...a.max]);
   check('every shape states its bounds as stored whole numbers', bounds.every((v) => Number.isInteger(v) && Math.abs(v) <= 32767) && bounds.some((v) => Math.abs(v) === 32767));
