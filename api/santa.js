@@ -286,12 +286,15 @@ const actions = {
     const id = partyId(b.p);
     let cur = await load(id, { have: b.have });
     let me = findMe(cur.data, b.pid, b.token);
-    // A browser lets go of a key it is told has failed, so that is only ever said from storage.
-    if (cur.remembered && b.pid && !me) {
+    let out = view(cur.data, me);
+    // Two things are only ever said from storage, never from a remembered copy: who somebody is giving to,
+    // and that a key has failed (a browser lets go of a key it is told has failed).
+    if (cur.remembered && (out.match || (b.pid && !me))) {
       cur = await load(id);
       me = findMe(cur.data, b.pid, b.token);
+      out = view(cur.data, me);
     }
-    return { ...view(cur.data, me), authFailed: Boolean(b.pid && !me) };
+    return { ...out, authFailed: Boolean(b.pid && !me) };
   },
 
   async join(b, ctx) {

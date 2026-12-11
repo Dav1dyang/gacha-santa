@@ -127,35 +127,37 @@ check('other networks are not affected', fine.status === 404);
   const refusal = await writeGame(W, looked.data, looked.etag).then(() => null, (e) => e);
   check('and the store refuses to write a remembered copy back', looked.remembered === true && refusal && /remembered copy/.test(refusal.message) && (await readGame(W)).data.rev === 9);
 
-  // Matches: worked out for whoever is asking, on every request.
+  // Who is asking is worked out on every request, so an answer from memory is the answer storage would give.
+  const everyone = [A, B, C, dee, null];
+  const quick = await cost(() => Promise.all(everyone.map((who) => ask(who, 9))));
+  const truth = await Promise.all(everyone.map((who) => ask(who)));
+  check('before the draw, an answer from memory is word for word what storage answers', quick.reads === 0 && quick.out[1].data.me.wish === 'tea' &&
+    quick.out.every((r, i) => r.data.rev === 9 && JSON.stringify(r.data) === JSON.stringify(truth[i].data)));
+
+  // Matches: never said from memory. The page that learns of the draw on its quick poll is answered from storage.
   await post({ action: 'cohost', ...A, target: B.pid, on: true });
   const drew = await post({ action: 'draw', ...A });
-  const everyone = [A, B, C, dee, null];
   const told = await cost(() => Promise.all(everyone.map((who) => ask(who, drew.data.rev))));
   const names = told.out.slice(0, 4).map((r) => r.data.match && r.data.match.name);
   const record = (await readGame(W)).data;
   const owed = (who) => record.players.find((p) => p.id === record.pairs[who.pid]).name;
-  check('from memory too, each person is told their own match and nobody else', told.reads === 0 && new Set(names).size === 4 &&
+  check('a match is never said from memory: each person is told their own, and only after storage was asked', told.reads === 4 && new Set(names).size === 4 &&
     [A, B, C, dee].every((who, i) => told.out[i].data.me.id === who.pid && names[i] === owed(who)) && !told.out[4].data.match && !told.out[4].data.me);
   check('a visitor answered from memory gets the public part and nothing more', Object.keys(told.out[4].data).sort().join() === 'authFailed,emailEnabled,match,me,party,players,rev' &&
     told.out[4].data.players.every((p) => Object.keys(p).sort().join() === 'host,id,name,opened,owner'));
-  const truth = await Promise.all(everyone.map((who) => ask(who)));
-  check('an answer from memory is word for word what storage answers', told.out.every((r, i) => JSON.stringify(r.data) === JSON.stringify(truth[i].data)));
-  // An organizer replaces Cy's link on another instance. Here the old one works until the tick ends, and shows only what it already could.
+  // An organizer replaces Cy's link on another instance. Memory still knows the old one, but a match is only said from storage.
   disk.elsewhere(W, (g) => { g.players.find((p) => p.id === C.pid).th = sha('replaced'); });
   const old = await ask(C, drew.data.rev);
-  disk.tick();
-  const cut = await ask(C, drew.data.rev);
-  check('a link replaced elsewhere stops within one poll tick', old.data.match.name === names[2] && cut.data.authFailed === true && !cut.data.match);
+  check('after the draw, a link replaced elsewhere is refused at once', old.data.authFailed === true && !old.data.match && !old.data.me);
 
   // Memory is never the one to say a party is gone, and a party that is gone does not linger in it.
   const absent = 'jolly-otter-mochi-98';
   const miss = await cost(async () => [await post({ action: 'state', p: absent, have: 0 }), await post({ action: 'state', p: absent, have: 0 })]);
   check('a party that is not there is looked for in storage every time', miss.reads === 2 && miss.out.every((r) => r.status === 404));
   disk.elsewhere(W);
-  const ghost = await ask(A, drew.data.rev + 1);
+  const ghost = await ask(null, drew.data.rev + 1);
   disk.tick();
-  const lost = await ask(A, drew.data.rev + 1);
+  const lost = await ask(null, drew.data.rev + 1);
   check('a party deleted elsewhere is gone within one poll tick', ghost.status === 200 && lost.status === 404 && lost.data.error.code === 'no_party');
   const eve = await post({ action: 'create', title: 'Short lived', name: 'Eve' });
   const E = { p: eve.data.party.id, pid: eve.data.pid, token: eve.data.token };
@@ -183,6 +185,14 @@ check('other networks are not affected', fine.status === 404);
   const stale = await cost(() => post({ action: 'state', ...F, have: 1 }));
   Date.now = realNow;
   check('an answer that was slow to come is not trusted for longer because of it', stale.reads === 1 && stale.out.data.rev === 1);
+
+  // Before the draw, a link an organizer replaced on another instance works until the tick ends, and shows only what it already could.
+  await post({ action: 'state', ...F });
+  disk.elsewhere(F.p, (g) => { g.players[0].th = sha('replaced'); });
+  const kept = await cost(() => post({ action: 'state', ...F, have: 1 }));
+  disk.tick();
+  const cut = await post({ action: 'state', ...F, have: 1 });
+  check('before the draw, a link replaced elsewhere stops within one poll tick', kept.reads === 0 && kept.out.data.me.name === 'Fay' && !kept.out.data.match && cut.data.authFailed === true && !cut.data.me);
 
   // The site's own records (the note board is one) are not parties: what is stored for them stays as it was.
   await createGame('_probe', { notes: [] });
