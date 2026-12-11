@@ -252,11 +252,17 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   let taken = 0;
   let over = null;
   for (let i = 0; i < 11; i++) { later(6 * SEC); const r = await set('198.51.105.1', 'cap', CAPS[1 + (i % 4)]); if (r.status === 200) taken++; else over = r; }
-  check('one network gets 10 changes in 10 minutes', taken === 10 && over && over.status === 429 && over.data.error.code === 'slow_down');
+  check('one network gets 10 tries in 10 minutes', taken === 10 && over && over.status === 429 && over.data.error.code === 'slow_down');
   later(6 * SEC);
   check('another network is not held up by that', (await set('198.51.105.2', 'cap', 'dome')).status === 200);
   later(10 * MIN);
   check('and the first network may go on ten minutes later', (await set('198.51.105.1', 'cap', 'heart')).status === 200);
+  // It is tries that are counted, since each one reads storage: choosing what is already there ten times uses them up.
+  let idleTries = true;
+  for (let i = 0; i < 10; i++) idleTries = idleTries && (await set('198.51.105.3', 'cap', 'heart')).status === 200;
+  later(6 * SEC);
+  const eleventh = await set('198.51.105.3', 'cap', 'star');
+  check('a try that changes nothing counts as one of the 10', idleTries && eleventh.status === 429 && eleventh.data.error.code === 'slow_down' && (await lookNow()).cap === 'heart');
 
   const kept = await stored();
   check('what is stored for the machine is two words and a time', Object.keys(kept).sort().join() === 'look,notes' && Object.keys(kept.look).sort().join() === 'at,cap,lamp'

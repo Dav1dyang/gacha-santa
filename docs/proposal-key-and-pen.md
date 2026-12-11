@@ -469,7 +469,7 @@ For part 13, Vercel's documentation as read on 2026-12-10:
 
 - [Vercel Blob usage and pricing](https://vercel.com/docs/vercel-blob/usage-and-pricing): what the free plan includes, what counts as an operation, and what happens past the limit
 - [Vercel regions](https://vercel.com/docs/regions): the 19 regions
-- [CDN cache](https://vercel.com/docs/cdn-cache): one cache per region and per deployment, and how long a copy may be kept
-- [Purging the CDN cache](https://vercel.com/docs/cdn-cache/purge): tags, on every plan, and the limits
-- [Cache-Control headers](https://vercel.com/docs/headers/cache-control-headers): what the network keeps and what the browser is sent
+- [CDN cache](https://vercel.com/docs/caching/cdn-cache): one cache per region and per deployment, and how long a copy may be kept
+- [Purging the CDN cache](https://vercel.com/docs/caching/cdn-cache/purge): tags, on every plan, and the limits
+- [Cache-Control headers](https://vercel.com/docs/caching/cache-control-headers): what the network keeps and what the browser is sent
 - [The @vercel/functions package](https://vercel.com/docs/functions/functions-api-reference/vercel-functions-package): the call that drops copies by tag
