@@ -342,6 +342,28 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   later(MIN);
   check('then the look is back to the defaults and open again', same(await lookNow(), { lamp: 'off', cap: 'dome' }) && same((await set('198.51.108.5', 'lamp', 'amber')).data, { lamp: 'amber', cap: 'dome' }));
 
+  // Servers do not share one clock. A change stamped a little ahead of this server's time is still the look,
+  // and the wait before the next change is counted from that stamp. A time further ahead than an honest clock
+  // could be is not believed at all.
+  const plant = async (look) => { const cur = await readGame('_wall'); cur.data.look = look; await writeGame('_wall', cur.data, cur.etag); };
+  later(6 * SEC);
+  await plant({ lamp: 'pink', cap: 'star', at: Date.now() + 6 * SEC, pin: true });
+  check('a look stamped by a clock a little ahead is the look, pin and all', same(await lookNow(), { lamp: 'pink', cap: 'star', pinned: true }));
+  await plant({ lamp: 'pink', cap: 'star', at: Date.now() + 6 * SEC });
+  const early = await set('198.51.111.1', 'lamp', 'amber');
+  check('the wait is counted from that stamp', early.status === 429 && early.data.error.code === 'machine_busy' && (await lookNow()).lamp === 'pink');
+  later(11 * SEC - 1);
+  const stillEarly = (await set('198.51.111.2', 'lamp', 'amber')).status === 429;
+  later(1);
+  check('and ends five seconds after it', stillEarly && same((await set('198.51.111.2', 'lamp', 'amber')).data, { lamp: 'amber', cap: 'star' }));
+  await plant({ lamp: 'butter', cap: 'heart', at: Date.now() + 10 * MIN, pin: true });
+  const tenAhead = await lookNow();
+  await plant({ lamp: 'butter', cap: 'heart', at: Date.now() + DAY, pin: true });
+  const dayAhead = await look();
+  check('a time a day ahead is not believed: the look reads as never set', same(tenAhead, { lamp: 'butter', cap: 'heart', pinned: true }) && same(dayAhead.data, { lamp: 'off', cap: 'dome' }) && dayAhead.headers['cache-control'] === LOOK_CACHE);
+  const overIt = await set('198.51.111.3', 'cap', 'dish');
+  check('and the next choice simply replaces it', same(overIt.data, { lamp: 'off', cap: 'dish' }) && same((await stored()).look, { lamp: 'off', cap: 'dish', at: Date.now() }));
+
   // After a change the network is told to drop its copies of the read. On Vercel the function finds the way to
   // do that in a request context under this name; here a stand-in records what it is asked.
   const CONTEXT = Symbol.for('@vercel/request-context');
@@ -367,6 +389,25 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   await owner({ action: 'look-pin', on: false });
   await owner({ action: 'look-reset' });
   check('the owner tools drop the copies too', same(dropped, ['gs-look', 'gs-look', 'gs-look', 'gs-look']));
+  // An owner tool that would change nothing writes nothing.
+  later(6 * SEC);
+  const idle = await tag();
+  const resetAgain = await owner({ action: 'look-reset' });
+  const unpinAgain = await owner({ action: 'look-pin', on: false });
+  check('an owner tool that would change nothing writes nothing and drops nothing', resetAgain.status === 200 && same(resetAgain.data, { lamp: 'off', cap: 'dome' })
+    && unpinAgain.status === 200 && same(unpinAgain.data, { lamp: 'off', cap: 'dome' }) && (await tag()) === idle && dropped.length === 4);
+  check('so the next visitor is not told to wait behind it', (await set('198.51.109.4', 'lamp', 'pink')).status === 200);
+  later(59 * DAY);
+  await owner({ action: 'look-pin', on: false });
+  later(DAY);
+  check('and it does not start the 60 days again', same(await lookNow(), { lamp: 'off', cap: 'dome' }));
+  await owner({ action: 'look-pin', on: true });
+  later(59 * DAY);
+  await owner({ action: 'look-pin', on: true });
+  later(59 * DAY);
+  check('pinning again does start them again', same(await lookNow(), { lamp: 'off', cap: 'dome', pinned: true }));
+  await owner({ action: 'look-pin', on: false });
+  const drops = dropped.length;
   later(6 * SEC);
   broken = true;
   const logged = [];
@@ -376,7 +417,7 @@ check('the owner can wipe the board', (await wallOf()).length === 0);
   console.error = realError;
   broken = false;
   check('a change stands even when the network cannot be told', anyway.status === 200 && same(anyway.data, { lamp: 'periwinkle', cap: 'dome' }) && same(await lookNow(), { lamp: 'periwinkle', cap: 'dome' })
-    && dropped.length === 5 && logged.length === 1);
+    && dropped.length === drops + 1 && logged.length === 1);
   delete globalThis[CONTEXT];
 
   // The old board is untouched by all of this.

@@ -557,6 +557,7 @@ const LOOK = {
 }; // the first of each list is the default
 const LOOK_GAP = 5e3; // the whole site takes one change every five seconds
 const LOOK_KEEP = KEEP_DAYS * 864e5; // both go back to the defaults this long after the last change to either
+const LOOK_AHEAD = 10 * 60e3; // a stored time may be this far ahead of this server's clock and still be believed
 const LOOK_FRESH = 24 * 3600; // seconds the network may hand out its copy of the read before asking storage again
 const LOOK_STALE = 600; // and for this long after that, while it fetches a new copy in the background
 const LOOK_TAG = 'gs-look'; // the name the network files its copies of the read under
@@ -571,9 +572,12 @@ async function lookChanged() {
   }
 }
 // The look as it stands at a given moment. A stored look older than 60 days counts as never set, pin and all.
+// Servers do not share one clock, so a stored time a little ahead of this one's is taken as it is. One further
+// ahead than an honest clock could be is not believed, and counts as never set too.
 function lookOf(wall, now) {
   const k = wall.look;
-  const live = Boolean(k) && typeof k === 'object' && Number.isFinite(k.at) && now - k.at < LOOK_KEEP;
+  const age = Boolean(k) && typeof k === 'object' && Number.isFinite(k.at) ? now - k.at : NaN;
+  const live = age < LOOK_KEEP && age >= -LOOK_AHEAD;
   const word = (part) => (live && LOOK[part].includes(k[part]) ? k[part] : LOOK[part][0]);
   return { lamp: word('lamp'), cap: word('cap'), at: live ? k.at : 0, pin: live && k.pin === true };
 }
@@ -600,7 +604,7 @@ actions.look = async (b, ctx) => {
   if (wallOff()) fail(403, 'wall_off', 'The back of the machine is closed for now.');
   const part = typeof b.part === 'string' && Object.hasOwn(LOOK, b.part) ? b.part : '';
   if (!part || typeof b.value !== 'string' || !LOOK[part].includes(b.value)) fail(400, 'bad_look', 'That is not one of the choices.');
-  slowDown(ctx, 'look', 10, 10);
+  slowDown(ctx, 'look', 10, 10); // counts every ask with a real choice in it, taken or not: each one reads storage
   const out = await changeWall((wall) => {
     const now = Date.now();
     const look = lookOf(wall, now);
@@ -608,7 +612,8 @@ actions.look = async (b, ctx) => {
     if (look[part] === b.value) return { [UNCHANGED]: true, ...lookAnswer(look) };
     // The brake is the stored time itself, so it holds across every copy of the server. Two requests that reach
     // storage at the same instant are put in order by the conditional write, and the second one meets the brake.
-    if (Math.abs(now - look.at) < LOOK_GAP) fail(429, 'machine_busy', 'Give the machine a minute.');
+    // A stored time a little ahead of this server's clock only makes the wait that much longer.
+    if (now - look.at < LOOK_GAP) fail(429, 'machine_busy', 'Give the machine a minute.');
     look[part] = b.value;
     keepLook(wall, look, now);
     return lookAnswer(look);
@@ -616,31 +621,38 @@ actions.look = async (b, ctx) => {
   if (!out[UNCHANGED]) await lookChanged();
   return out;
 };
-// The owner's tools for the look, behind the same WALL_KEY as the board's. Neither touches a note.
+// The owner's tools for the look, behind the same WALL_KEY as the board's. Neither touches a note, and both work
+// while the board is closed (WALL_OFF=1), so the look can be put right before it is opened again. One that
+// would change nothing writes nothing, so it does not start the 60 days again.
 // Reset puts both settings back to the defaults. A pin stays as it was.
 actions['look-reset'] = async (b) => {
   needWallKey(b);
   const out = await changeWall((wall) => {
     const now = Date.now();
-    const look = { ...lookOf(wall, now), lamp: LOOK.lamp[0], cap: LOOK.cap[0] };
+    const was = lookOf(wall, now);
+    if (was.lamp === LOOK.lamp[0] && was.cap === LOOK.cap[0]) return { [UNCHANGED]: true, ...lookAnswer(was) };
+    const look = { ...was, lamp: LOOK.lamp[0], cap: LOOK.cap[0] };
     keepLook(wall, look, now);
     return lookAnswer(look);
   });
-  await lookChanged();
+  if (!out[UNCHANGED]) await lookChanged();
   return out;
 };
 // Pin (on: true) holds both settings as they are: every change is refused until the owner unpins (on: false).
-// A pin is part of the stored look, so like the look it lasts 60 days from when it was set. Pin again to renew it.
+// A pin is part of the stored look, so like the look it lasts 60 days from when it was set. Pinning, pinning
+// again and unpinning are each a change to the look, and each starts the 60 days again.
 actions['look-pin'] = async (b) => {
   needWallKey(b);
   if (typeof b.on !== 'boolean') fail(400, 'bad_look', 'Say on: true to pin, or on: false to unpin.');
   const out = await changeWall((wall) => {
     const now = Date.now();
-    const look = { ...lookOf(wall, now), pin: b.on };
+    const was = lookOf(wall, now);
+    if (!b.on && !was.pin) return { [UNCHANGED]: true, ...lookAnswer(was) };
+    const look = { ...was, pin: b.on };
     keepLook(wall, look, now);
     return lookAnswer(look);
   });
-  await lookChanged();
+  if (!out[UNCHANGED]) await lookChanged();
   return out;
 };
 
