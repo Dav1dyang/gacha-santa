@@ -55,6 +55,93 @@ check('guessing party addresses is rate limited per network', guessBlocked);
 const fine = await call('POST', { ip: '203.0.113.50', body: { action: 'state', p: 'jolly-otter-mochi-00' } });
 check('other networks are not affected', fine.status === 404);
 
+// An open page asks about its party every few seconds, and each read from storage is counted against the
+// plan. A page that says which revision it is showing (have) is answered from what the server remembers when
+// that is at least as new, so people watching one party share one storage read per poll tick.
+{
+  const { testing: disk } = await import('../lib/store.js');
+  const { createHash } = await import('node:crypto');
+  const post = (body, ip = '203.0.113.70') => call('POST', { ip, body });
+  // What a request cost in storage reads, and what it answered.
+  const cost = async (fn) => { const before = disk.reads(); const out = await fn(); return { reads: disk.reads() - before, out }; };
+  const ana = await post({ action: 'create', title: 'Watched', name: 'Ana' });
+  const W = ana.data.party.id;
+  const A = { p: W, pid: ana.data.pid, token: ana.data.token };
+  const keyOf = async (name) => { const j = await post({ action: 'join', p: W, name, email: `${name}@example.com` }); return { p: W, pid: j.data.pid, token: j.data.token, rev: j.data.rev }; };
+  const B = await keyOf('Bo');
+  const C = await keyOf('Cy');
+  check('every change adds one to the revision', ana.data.rev === 1 && B.rev === 2 && C.rev === 3);
+  const ask = (who, have) => post({ action: 'state', p: W, pid: who && who.pid, token: who && who.token, have });
+
+  const first = await cost(() => ask(B));
+  check('a page that does not say what it shows is answered from storage, as before', first.reads === 1 && first.out.data.rev === 3 && first.out.data.me.name === 'Bo');
+  const crowd = await cost(() => Promise.all([A, B, C, null, null, A, B, C].map((who) => ask(who, 3))));
+  check('eight people asking about one party cost no extra storage read', crowd.reads === 0 && crowd.out.every((r) => r.status === 200 && r.data.players.length === 3));
+  check('each of them is still answered as themselves', crowd.out[0].data.me.name === 'Ana' && crowd.out[1].data.me.name === 'Bo' && crowd.out[3].data.me === null);
+  check('a visitor answered from memory sees no private data', !JSON.stringify(crowd.out[3].data).includes('example.com') && !crowd.out[3].data.match);
+  disk.tick();
+  const next = await cost(async () => [await ask(A, 3), await ask(B, 3), await ask(C, 3), await ask(null, 3)]);
+  check('after a poll tick the party is read once, for everyone', next.reads === 1);
+
+  // A change made on this server is in the very next answer.
+  await post({ action: 'settings', ...A, title: 'Renamed here' });
+  const here = await cost(() => ask(B, 3));
+  check('a change made on this server shows at once, with no storage read', here.reads === 0 && here.out.data.party.title === 'Renamed here' && here.out.data.rev === 4);
+
+  // A change made on another server instance: this one's memory is now behind storage.
+  disk.elsewhere(W, (g) => { g.title = 'Renamed elsewhere'; });
+  const ahead = await cost(() => ask(B, 5));
+  check('a page is never answered with something older than it shows', ahead.reads === 1 && ahead.out.data.party.title === 'Renamed elsewhere' && ahead.out.data.rev === 5);
+  disk.elsewhere(W, (g) => { g.title = 'Renamed again'; });
+  const late = await cost(() => ask(C, 5));
+  check('a change made elsewhere can be one poll tick late', late.reads === 0 && late.out.data.rev === 5);
+  disk.tick();
+  const caught = await cost(() => ask(C, 5));
+  check('and no later than that', caught.reads === 1 && caught.out.data.party.title === 'Renamed again' && caught.out.data.rev === 6);
+
+  // Someone signs up on another instance, and their page asks this one. The remembered copy has never heard of them.
+  const dee = { p: W, pid: 'pdee00000', token: 'dee-token' };
+  const sha = (s) => createHash('sha256').update(s).digest('hex');
+  disk.elsewhere(W, (g) => g.players.push({ id: dee.pid, name: 'Dee', wish: '', email: '', th: sha(dee.token), th2: '', host: false, owner: false, seen: '', joinedAt: 1 }));
+  const newcomer = await cost(() => ask(dee, 0));
+  check('a key the remembered copy does not know is checked in storage before it is refused', newcomer.reads === 1 && !newcomer.out.data.authFailed && newcomer.out.data.me.name === 'Dee');
+  const wrong = await cost(() => ask({ pid: A.pid, token: 'nope' }, 7));
+  check('a wrong key is refused, and only after storage was asked', wrong.reads === 1 && wrong.out.data.authFailed === true && !wrong.out.data.me);
+
+  // A change always starts from storage, whatever the request says it has.
+  disk.elsewhere(W, (g) => { g.budget = 'Set elsewhere'; });
+  const edit = await post({ action: 'me', ...B, wish: 'tea', have: 0 });
+  check('a change is never built on the remembered copy', edit.status === 200 && edit.data.party.budget === 'Set elsewhere' && edit.data.me.wish === 'tea' && edit.data.rev === 9);
+
+  // Matches: worked out for whoever is asking, on every request.
+  await post({ action: 'cohost', ...A, target: B.pid, on: true });
+  const drew = await post({ action: 'draw', ...A });
+  const told = await cost(() => Promise.all([A, B, C, dee, null].map((who) => ask(who, drew.data.rev))));
+  const names = told.out.slice(0, 4).map((r) => r.data.match && r.data.match.name);
+  check('from memory too, a match goes only to its owner', told.reads === 0 && names.every(Boolean) && new Set(names).size === 4 &&
+    told.out.slice(0, 4).every((r) => r.data.match.name !== r.data.me.name) && !told.out[4].data.match && !told.out[4].data.me);
+  // An organizer replaces Cy's link on another instance. Here the old one works until the tick ends, and shows only what it already could.
+  disk.elsewhere(W, (g) => { g.players.find((p) => p.id === C.pid).th = sha('replaced'); });
+  const old = await ask(C, drew.data.rev);
+  disk.tick();
+  const cut = await ask(C, drew.data.rev);
+  check('a link replaced elsewhere stops within one poll tick', old.data.match.name === names[2] && cut.data.authFailed === true && !cut.data.match);
+
+  // Memory is never the one to say a party is gone, and a party that is gone does not linger in it.
+  const absent = 'jolly-otter-mochi-98';
+  const miss = await cost(async () => [await post({ action: 'state', p: absent, have: 0 }), await post({ action: 'state', p: absent, have: 0 })]);
+  check('a party that is not there is looked for in storage every time', miss.reads === 2 && miss.out.every((r) => r.status === 404));
+  disk.elsewhere(W);
+  const ghost = await ask(A, drew.data.rev + 1);
+  disk.tick();
+  const lost = await ask(A, drew.data.rev + 1);
+  check('a party deleted elsewhere is gone within one poll tick', ghost.status === 200 && lost.status === 404 && lost.data.error.code === 'no_party');
+  const eve = await post({ action: 'create', title: 'Short lived', name: 'Eve' });
+  const E = { p: eve.data.party.id, pid: eve.data.pid, token: eve.data.token };
+  await post({ action: 'destroy', ...E });
+  check('a party deleted on this server is gone at once', (await post({ action: 'state', ...E, have: 1 })).status === 404);
+}
+
 // The note board on the back of the machine: one shared picture, small on purpose.
 const line = (color, pts) => String(color) + Buffer.from(pts).toString('base64url');
 const wallOf = async () => (await call('GET', { query: { wall: '1' } })).data.notes;
