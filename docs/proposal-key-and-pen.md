@@ -1,7 +1,12 @@
 # Proposal: a key and a pen
 
-**Status: PROPOSAL, not built. Nothing in this file exists on the site yet.** It replaces part 5 of
-`docs/interaction.md` ("The hidden part") if approved. Spoilers throughout.
+**Status: APPROVED by the owner on 2026-12-10. Built so far: the server half only (part 13). Nothing a visitor
+can see or touch has changed: the page, the models and the cutover from the outside board are not built.** It
+replaces part 5 of `docs/interaction.md` ("The hidden part") once the page is built. Spoilers throughout.
+
+Parts 1 to 12 are the design as approved, with the owner's answers recorded in part 12. Where building the
+server showed that a line of the design could not hold as written, the line is corrected in place and marked
+"As built".
 
 ## 1. The idea in one paragraph
 
@@ -72,20 +77,27 @@ Rules for both:
 - The server holds a short list of allowed values and refuses anything else. Nothing typed, nothing uploaded.
 - **Only a finished connection is sent.** Pulling a plug out changes only your own screen. The public machine
   is always in a state somebody plugged in on purpose, even if a tab is closed with a wire in the hand.
-- Last one to plug in wins. Two people at once: both requests are kept in order by the same conditional write
-  the party sign-ups use, and the later one stands.
+- Last one to plug in wins. As built: the whole site takes one change every five seconds. Two people at the
+  same instant are put in order by the same conditional write the party sign-ups use; the first is taken and
+  the second is asked to wait, and the page tries again when the door closes. The whole site also has an
+  allowance of changes (part 13): once it is spent, a change is refused until one comes back, at most three
+  hours later.
 - None of it can change how anybody's reveal works. A reveal in progress never changes color mid-way: a new
   setting is picked up only while the machine is idle.
 
 ### What "for everyone" means exactly
 
 - There is one machine for the whole site, the home page and every party page.
-- A visitor's page asks for the two settings once, after the machine has loaded. The answer is cached at the
-  edge for about a minute, so no matter how many people visit, the server does this work about once a minute.
-- So a change shows for other people **the next time they load a page, within about a minute**. It does not
-  pop in live on a page somebody already has open. A party page checks again when its tab comes back to the
-  front.
-- The settings live with the notes. Like them, they return to the defaults 60 days after the last change.
+- A visitor's page asks for the two settings once, after the machine has loaded. As built: the hosting network
+  keeps the answer for up to a day in each of its regions, and is told to drop it the moment a setting
+  changes. So no matter how many people visit, storage is read a few times a day. (The first plan was a copy
+  kept for about a minute. On the free plan that could cost more storage reads than the whole site is allowed.
+  The numbers are in part 13.)
+- So a change shows for other people **the next time they load a page**. If the network could not be told about
+  a change, its copy lives out its time: a day and ten minutes at worst. It does not pop in live on a page
+  somebody already has open. A party page checks again when its tab comes back to the front.
+- The settings live with the notes and keep their own time. As built: both return to the defaults 60 days after
+  the last change to either setting, whether or not notes are still being written.
 
 ## 5. Writing inside the door
 
@@ -184,8 +196,8 @@ Nothing tells them how to get one.
 | Finger slides off the screen, or a call comes in, mid-carry | The part returns to where it was. |
 | Plug let go over nothing | It drifts back on its wire. |
 | Plug pushed at the wrong kind of socket | It wobbles, pops out, and returns. No message. |
-| Two people change the lamp in the same second | Both are accepted in order. The later one stands. The earlier person sees theirs until their next load. |
-| Someone keeps flipping the settings | A limit per network (about 10 changes in 10 minutes) and one change every few seconds site-wide. Past it: "Give the machine a minute." The plug stays where they put it on their own screen and is tried again on closing. |
+| Two people change the lamp in the same second | As built: the first is taken. The second is told "Give the machine a minute", keeps the plug where they put it on their own screen, and is tried again on closing. (As first written, both were accepted in order. That cannot hold together with the next row, and the brake is the rule that was built.) |
+| Someone keeps flipping the settings | A limit per network (10 changes in 10 minutes) and one change every five seconds site-wide. Past it: "Give the machine a minute." The plug stays where they put it on their own screen and is tried again on closing. As built, the limit per network counts tries: an ask that was told to wait, or that chose what was already there, counts too. Neither of those two keeps the site inside the free plan, so the whole site also has an allowance: 12 changes saved up, and one back every three hours. Past that the answer is `machine_resting` and the wait is up to three hours. See "What a change costs" in part 13. |
 | No connection when a plug is seated | The plug returns and says so. Nothing is queued: a setting that arrives an hour late would undo somebody else's. |
 | No connection on "Done" after writing | As today: the note is kept on the phone and sent next time. |
 | News arrives from the server while the door is open (names drawn, a friend joins) | The page updates as usual. The door stays open. If your own capsule is now waiting, the page says so and the token is there when you close up. |
@@ -199,11 +211,11 @@ Nothing tells them how to get one.
 | Dark mode | The works are lit by their own small light, so they read the same. |
 | Language switched with the door open | Tools and notes change in place, as today. |
 | Storage blocked or private browsing | The key lasts until the page is closed, as the marker does today. |
-| An old copy of the page in someone's cache | It asks for the board the old way and gets an empty board, so inside notes are never painted on the outside by an old page. |
+| An old copy of the page in someone's cache | It asks for the board the old way and gets an empty board, so inside notes are never painted on the outside by an old page. **Not done yet:** this is the cutover in part 13. Until then the old way still answers with every note. |
 | Somebody already has the marker | They have the key too, from their next visit. One passing note: "There is a key on your marker now." |
 | Notes already on the outside board | See question 1. |
-| The 60-day reset | Notes and both settings go back to the defaults 60 days after the last change to either. |
-| The owner closes the board (`WALL_OFF=1`) | The door stays locked for everyone, the settings freeze at their defaults, notes are kept for later. |
+| The 60-day reset | As built: both settings go back to the defaults 60 days after the last change to either setting. The notes are kept as they are today: the stored board deletes itself 60 days after the last change to anything in it, a setting included. |
+| The owner closes the board (`WALL_OFF=1`) | The door stays locked for everyone, the settings read as their defaults and cannot be changed, notes are kept for later. As built: what was chosen is kept too, and shows again when the board reopens, if that is within its 60 days. The owner's own reset and pin still work while it is closed, so the look can be put right before reopening. |
 | Someone calls the server directly, without ever finding a key | They can. See part 9. |
 
 ## 9. What is honest about it
@@ -219,7 +231,9 @@ Nothing tells them how to get one.
   shown to their owner.
 
 What is stored: per note, its lines, a time, and the fingerprint of a secret that stays in the phone (as
-today). For the machine, two short words and a time. No address, no device details, no account.
+today). For the machine, two short words and two times (the last change, and the moment the site's allowance
+of changes is full again, left out at the first change to the look after it has passed), and one yes or no
+while the owner has pinned them. No address, no device details, no account.
 
 ## 10. What it costs
 
@@ -227,7 +241,7 @@ today). For the machine, two short words and a time. No address, no device detai
 |---|---|
 | Every visitor | One small extra request after the machine loads, answered from the edge cache. A few spare button caps in the model. |
 | Key holders only | The works and the door are loaded when the door first opens, the way the hidden part is loaded only when needed today. |
-| Server | One more stored object field and two small actions. No new service. |
+| Server | One more stored object field, one read, one action and two owner tools. No new service. As built it adds one small package from the host (`@vercel/functions`), used to tell the network that a setting changed. |
 | Models | New, and made the same way as the rebuilt machine: built in Blender, reviewed, shrunk for phones. List below. |
 
 **Models this needs:** service door with hinge, latch and keyhole; key ring with key and marker; the bay behind
@@ -245,15 +259,287 @@ If approved, I would build it in three steps, each one shippable:
 
 ## 12. Questions only you can answer
 
-| # | Question | My recommendation |
+All five were settled on 2026-12-10, when the owner approved the design.
+
+| # | Question | My recommendation | Settled |
+|---|---|---|---|
+| 1 | The notes already on the outside board: move them inside, leave them outside, or wipe them? | **Move them inside.** They were made by people who found the marker, and those people get keys. | Moot: the live board holds no notes. The rule if any appear before the cutover: they move inside. The server keeps one set of notes, so nothing has to be moved. |
+| 2 | Today the token needs a phone, tilt and hard shakes. Should there be a second way that works with a mouse, a keyboard or reduced motion? | **Yes, one quiet second way** (for example pressing the coin return five times in a row). A secret that some people can never reach is a shame. It does make the key easier to find. | Yes, one quiet second way that works without shaking a phone. It is part of the page. Not built. |
+| 3 | Which things are public? | **Lamp color and button cap** to start. A light inside the capsule window could be a third once the new model has one. | The lamp color and the button cap, exactly the two the owner first asked for. Built on the server. |
+| 4 | Can someone rub out their own scratch? | **Yes.** A mark its author cannot remove fights "one note each" and makes cleaning up harder. | Yes. Built: a scratch is changed or emptied by its maker like any other line. |
+| 5 | Do party pages show the shared look too, or only the home page? | **Both.** It is one machine. Nothing a stranger picks can affect a party. | Both. It is part of the page. Not built. |
+
+## 13. What is built so far: the server half
+
+Built on 2026-12-10 in `api/santa.js`, checked by `npm test`. The site wide allowance of changes was added on
+2026-12-11, on the owner's yes. Nothing here is used by the page yet.
+
+| Built | Not built |
+|---|---|
+| The two settings, their lists, their limits, the site wide allowance of changes and their 60 day rule | Everything a visitor sees or touches: the door, the key ring, the works, the plugs, the wording |
+| The read every page will ask, kept by the network | The page asking it, on the home page and on party pages |
+| Scratches as a fifth color | The key as a tool, and how a scratch is drawn |
+| The owner's reset and pin | The second way to find the key (question 2) |
+| The door's own names for reading and writing notes | The cutover: old pages still get every note the old way |
+
+### The requests
+
+Everything goes to `/api/santa`. A refusal is `{ "error": { "code", "message" } }` with the status shown.
+
+| Request | Answer | Refusals |
 |---|---|---|
-| 1 | The notes already on the outside board: move them inside, leave them outside, or wipe them? | **Move them inside.** They were made by people who found the marker, and those people get keys. |
-| 2 | Today the token needs a phone, tilt and hard shakes. Should there be a second way that works with a mouse, a keyboard or reduced motion? | **Yes, one quiet second way** (for example pressing the coin return five times in a row). A secret that some people can never reach is a shame. It does make the key easier to find. |
-| 3 | Which things are public? | **Lamp color and button cap** to start. A light inside the capsule window could be a third once the new model has one. |
-| 4 | Can someone rub out their own scratch? | **Yes.** A mark its author cannot remove fights "one note each" and makes cleaning up harder. |
-| 5 | Do party pages show the shared look too, or only the home page? | **Both.** It is one machine. Nothing a stranger picks can affect a party. |
+| `GET ?look=1` | `{ "lamp", "cap" }`, plus `"pinned": true` while pinned, or `"off": true` (and the defaults) while the board is closed | 400 `bad_request` for any other spelling of an address with `look` in it (`?look=1&x=2`, `?look=%31`, `?look=1&door=1`), and for a request that carries an `Authorization` header |
+| `POST { "action": "look", "part": "lamp" or "cap", "value": "<one of the list>" }` | The look after the change, as above | 400 `bad_look` not on the list. 429 `slow_down` more than 10 tries from one network in 10 minutes. 429 `machine_resting` the site's allowance of changes is spent. 429 `machine_busy` less than five seconds after the last change by anyone. 403 `look_pinned`. 403 `wall_off`. 409 `busy` |
+| `GET ?door=1` | `{ "notes": [{ "id", "s" }] }`, the same read as `?wall=1` | |
+| `POST { "action": "door", "strokes", "id", "secret" }` | The same write as the `wall` action, with the same limits and one shared count per network | As `wall` |
+| `POST { "action": "look-reset", "key" }` | Both settings at their defaults. A pin stays. Nothing is written if they are there already | 403 `not_owner` |
+| `POST { "action": "look-pin", "key", "on": true or false }` | The look, pinned or unpinned. Nothing is written when unpinning what is not pinned | 403 `not_owner`, 400 `bad_look` |
+
+The lists are `off`, `amber`, `pink`, `periwinkle`, `butter` for the lamp and `dome`, `star`, `heart`, `square`,
+`dish` for the cap. The first of each is the default. A scratch is a line whose color digit is `4`.
+
+What the page should know when it is built:
+
+- Choosing what is already there is answered like a change and writes nothing.
+- `machine_busy` clears in about five seconds, so trying once more on closing the door is right. That second
+  try can be answered `machine_resting`. `slow_down` takes up to 10 minutes, and it counts tries: every ask with a
+  real choice in it, taken or not.
+- `machine_resting` means the whole site's allowance of changes is spent. One comes back within about three
+  hours (ten minutes more at worst, if two servers' clocks disagree), and the answer does not say when. Do not try again on closing the door: keep the choice on the visitor's own
+  screen and say the machine is resting. When both waits apply, this is the one that is named.
+- The order a change is judged in: closed (`wall_off`), not on the list (`bad_look`), too many tries from the
+  network (`slow_down`), pinned (`look_pinned`), already there (answered, nothing written), allowance spent
+  (`machine_resting`), too soon after the last change (`machine_busy`).
+- A change that is taken is not free. It costs two of the 2,000 storage writes the whole site has in a month,
+  and one of the 12 changes the site has saved up. See "What a change costs" below before deciding when the
+  page sends.
+- After a change, show what the change request answered. The shared read is a copy held by the network and
+  may be a moment behind.
+- The page in production skips a line whose color digit it does not know, so a scratch is never painted by an
+  old page.
+
+### The owner's tools
+
+Each tool is one request with the `WALL_KEY` in it. Sent this way, the key is typed once, is not shown, and
+does not end up in the shell's history or in the list of running programs:
+
+```bash
+read -rs KEY
+printf '{"action":"look-reset","key":"%s"}' "$KEY" | curl -X POST https://<site>/api/santa -H 'content-type: application/json' --data-binary @-
+unset KEY
+```
+
+| To do | The request |
+|---|---|
+| Put both settings back to the defaults | `{"action":"look-reset","key":"..."}` |
+| Hold them as they are | `{"action":"look-pin","key":"...","on":true}`. Every change is refused until the same with `"on":false` |
+| Hold a look of your choosing | Set it the ordinary way, then pin |
+| Close everything | `WALL_OFF=1`, as today. The look reads as the defaults and visitors cannot change it |
+
+A pin is part of the stored look, so it lasts as long as the look does: 60 days from when it was set. Pin again
+to renew it. Pinning, pinning again and unpinning are each a change to the look, and each starts the 60 days
+again. A reset or an unpin that would change nothing writes nothing and starts nothing again. Both tools work
+while `WALL_OFF=1`, so the look can be put right before the board is opened again. `WALL_OFF=1` is the switch
+that does not run out. `wall-clean` with no `id` still wipes every note, exactly as before, and leaves the look
+and a pin alone.
+
+### How long the network keeps the read, and why
+
+The site runs on Vercel's free plan, and every party and the board live in Vercel Blob. The numbers below were
+read from Vercel's documentation on 2026-12-10 (links under Sources).
+
+| Fact | Number |
+|---|---|
+| Blob reads a month on the free plan ("simple operations") | 10,000 |
+| Blob writes a month on the free plan ("advanced operations") | 2,000. A write that sets a 60 day expiry, as every write here does, reads as two of them |
+| Going over either | Blob stops working for the whole site until 30 days have passed |
+| Regions that each keep their own copy of a cached answer | 19 |
+| Longest a copy may be kept | 1 year, best effort |
+| Dropping copies by tag | On every plan, at most 50 calls a second on the free one |
+
+A copy that has run out costs one Blob read to replace, in each region that is asked. So the reads this one
+request costs in a month for one kind of visitor, if every region is asked all the time and nothing ever
+changes:
+
+| Copy kept for | Reads a month, one copy in each of 19 regions | Share of the 10,000 |
+|---|---|---|
+| 1 minute (the first plan) | 820,800 | 82 times over |
+| 1 hour | 13,680 | over |
+| 12 hours | 1,140 | 11% |
+| 24 hours (built) | 570 | 6% |
+
+That is for one copy in each region. The network keeps a separate copy for each different `Accept` and
+`Accept-Encoding` that requests arrive with, and browsers do not all send the same ones. How many kinds there
+are in practice has not been measured (it is on the list below), so the row to read is the built one times
+that number. That is why the copy is kept for a day and not 12 hours: with five kinds, a day is 2,850 reads a
+month (29%) and 12 hours would be 5,700 (57%). This site is small and is asked from a few regions, so the real
+figure should be a small part of these.
+
+For scale: an open party page asks for its party as often as every 8 seconds while somebody is using it (less
+often once the names are drawn or the tab sits idle, and not at all while it is hidden), and each ask is a Blob
+read. The look had to cost next to nothing beside that.
+
+So the read is kept for a day (`s-maxage=86400`), and for ten minutes more the network may go on handing out
+its copy while it fetches a new one (`stale-while-revalidate=600`). Near the end of the look's 60 days the two
+together are cut to the time it has left, so no copy outlives the look, and in its last second the answer is
+not kept at all. The browser keeps nothing (`max-age=0`), because a browser's copy cannot be dropped. When a
+setting changes, the server asks the network to delete its copies (they are filed under the tag `gs-look`), so
+the next page to ask gets the new look. Each change then costs one more read for every copy that is asked
+for afterward: one in each region, for each kind of request (see the `Accept` note above).
+
+With the allowance at its most, 252 changes in 30 days, the changes cost more reads than the day running out
+does:
+
+| Copies asked for between changes (regions times kinds) | Reads in 30 days, at most (252 changes and 30 days) | Share of the 10,000 |
+|---|---|---|
+| 1 | 282 | 3% |
+| 5 | 1,410 | 14% |
+| 19 | 5,358 | 54% |
+| 35 | 9,870 | 99% |
+
+This site is small, so the first rows are the likely ones. If it were asked from many regions and many kinds
+of browser between every two changes, a machine changed as often as the allowance lets it would use up the
+reads. That is a reason for the tighter of the two allowances, and for counting the kinds on the first
+deploy. The table further up, with its 6% and 29%, is for a month in which nothing changes. Its worst case
+(all 19 regions, five kinds in each, 95 copies) would be far over at 252 changes: 26,790 reads.
+
+The day was chosen as if that deletion never worked, for three reasons. It has not been seen working: nothing
+was deployed, and it cannot be tried on a preview, because previews share storage with the real site. A change
+made through a preview would drop only the preview's copies. And a read that is on its way while a change
+lands can be filed just after the deletion. In each case the wrong copy is gone within a day and ten minutes.
+
+An address with `look` in it is answered only in its one plain spelling, `?look=1`. Any other spelling would be
+a separate copy and a separate Blob read, so it is refused before storage is touched, and so is a request
+carrying an `Authorization` header, which the network never keeps a copy for. While `WALL_OFF=1` storage is not
+read at all.
+
+**None of this is a ceiling.** It keeps honest visitors, mistakes and stray links cheap. Somebody who means to
+can still make every request miss the copy (a made up `Accept` header is enough), and each of those is a Blob
+read. The same is true today of the board's read and of every party page, so it is not new, but the look does
+not fix it either.
+
+**Before any deploy, a preview included.** Previews share storage with the real site, so every build that can
+reach it has to carry the allowance. A build of this branch from before the allowance was added would store
+the look without the allowance's time, and the next visitor would find the allowance full again. Nothing from
+this branch has been deployed, so no such build exists today. Deploy only from the merged commit or later.
+
+**To check on the first deploy.** None of this needs a test change on the real site, and none should be made.
+
+1. Ask `?look=1` twice (`curl -i`). The second answer should say `x-vercel-cache: HIT`, and the
+   `cache-control` the browser is sent should not carry `s-maxage`.
+2. Open the same address in a browser or two, then ask with `curl -i` again from the same place. If an ask
+   right after another program's is a `MISS`, the two are kept as separate copies. Count the kinds and
+   multiply the table above.
+3. The first time a setting is changed for real (the owner choosing a look to keep, or the first visitor once
+   the page sends changes), ask again. The new value should be there at once. If the old one is still served
+   ten minutes later, the deletion is not working, a change takes up to a day and ten minutes to show, and the
+   day (`LOOK_FRESH`) should be made shorter.
+
+### What a change costs, and the allowance that caps it
+
+Each change that is taken is a storage write. Every write here sets a 60 day expiry, and such a write counts
+as two of the 2,000 "advanced operations" the free plan gives in a month. So the whole site has about 1,000
+writes a month: every sign-up, every draw, every note, and now every change of the lamp or the cap.
+
+About 33 changes a day, every day, would use the whole month with nothing left for parties. That is not an
+attack. One visitor who opens the door and tries every lamp color and every cap makes 8 changes. Going over
+is not gentle: Blob stops for the whole site until 30 days have passed.
+
+The two limits in the brief (10 tries in 10 minutes for one network, one change every five seconds for the
+whole site) keep the machine from flickering. They allow far more than 33 a day, so on their own they do not
+keep the site inside the free plan. The limit per network is kept in the memory of one copy of the server,
+like the site's other limits: it slows a script down, it is not a wall.
+
+**Decided on 2026-12-11: the owner said yes to a site wide allowance, and it is built.** The whole site has 12
+changes saved up and gets one back every three hours.
+
+| Allowance | Most changes by visitors in any 30 days | Share of the month's writes |
+|---|---|---|
+| 12 saved up, one back every 3 hours (built) | 252 | 25% |
+| 20 saved up, one back every 90 minutes | 500 | 50% |
+
+The owner's yes was to an allowance. **The numbers are my pick**, the tighter of the two sets I had offered,
+because it leaves three quarters of the month's writes to parties and notes. They are two lines in
+`api/santa.js` (`LOOK_SAVED` and `LOOK_BACK`), and the second row is there if 12 turns out to be too few.
+
+How it works:
+
+- What is kept is one more time in the stored look: the moment the allowance is full again. Each change taken
+  moves that moment three hours later. A change is refused while taking it would put the moment more than 36
+  hours away (12 times three hours). Nothing is counted per visitor and nothing about who asked is stored.
+- It is the stored time itself, like the five second wait, so it holds across every copy of the server.
+- The refusal is 429 `machine_resting`. It is judged before the five second wait, so a page hears of the long
+  wait first and is not sent round again for the short one. One change comes back about three hours later at
+  most.
+- Choosing what is already there takes nothing. A refused try takes nothing either, though it still costs a
+  read.
+- The time stops counting the moment it has passed. It is left out of what is stored at the next change to the
+  look. Until then it sits in storage unread, and a note written in between carries it along.
+- The 252 is visitors' changes. The owner's reset and pin are outside the allowance: it never refuses them,
+  and they take nothing from it and give nothing back. Each one that changes something is one more write.
+- The 252 is changes that are stored: 504 of the 2,000 "advanced operations", 25.2%. When two changes reach
+  storage in the same instant, both send a write, storage turns one away, and that one is judged again and
+  refused. Vercel's pricing page does not say whether a write that storage turns away is counted. It is not
+  counted here, and I could not rule it out. In ordinary use it is rare. Somebody who sends many at once on
+  purpose could make it common, which is one more way the limits are not a wall.
+- `npm test` asks for a change every ten minutes for 30 days, each time from another network, and counts 252
+  taken and 252 writes.
+
+What it means for the page. This is for whoever builds the page to settle, with the owner:
+
+- One visitor who tries every lamp color and every cap uses 8 of the 12. After a busy hour the next visitor
+  can be told the machine is resting, for up to three hours. Their choice stays on their own screen.
+- So it matters more now that the page sends less: only the final choice when the door closes, not each plug
+  as it is seated. A visit is then two changes at most. That changes part 7 (flows C and D), where seating is
+  the moment it is sent.
+- Those two are two requests, because the write takes one setting at a time, as the brief asked. Sent
+  together, the second is answered `machine_busy` and has to be tried again five seconds later. If the page
+  is to send both on closing, either it waits and tries again, or the write learns to take both settings in
+  one request, which would also make it one change and not two. Not built.
+- `look-pin` still stops every change at once, and `WALL_OFF=1` closes notes and settings together.
+
+What the allowance does not cover: notes (12 writes in 10 minutes for one network and no limit for the site,
+as it has been since the board was built), parties, and reads. None of those is changed here.
+
+### The 60 day rule, as built
+
+Everything stored here expires 60 days after its last write: that is a setting on the stored file itself, and it
+is how parties and the board are kept today. The settings share the board's file, so a note written every month
+would keep that file, and with it an old lamp color, for good. So the settings carry their own time. They read
+as the defaults once that time is 60 days old, wherever the file stands, and a choice made after that does not
+bring the old one back. A setting change is a write like any other, so it also keeps the notes for another 60
+days.
+
+A pin is part of the look and goes with it. The brief for this half said changes are "refused until unpinned";
+as built that holds for 60 days from the pin, and then the look and its pin lapse together. Pinning again
+renews it.
+
+Servers do not share one clock. A stored time up to ten minutes ahead of the server reading it is believed,
+and the five second wait is counted from it. A stored time further ahead than that counts as never set.
+
+The allowance's time is part of the stored look and lapses with it. By then it has long passed: it is never
+more than 36 hours ahead. It is given the same ten minutes for the clocks, and a time further off than that
+is not believed: the allowance then reads as full, so a bad value in storage cannot lock the machine.
+
+### The cutover: not done
+
+Today the old names (`?wall=1` and the `wall` action) and the door's names (`?door=1` and the `door` action) are
+the same read and the same write, so the page in production is answered exactly as before. When the page with
+the door ships, one more change is needed and has **not** been made: `?wall=1` answers with an empty board for
+everyone, so that an old copy of the page in somebody's cache paints nothing on the outside. To decide at the
+same time: whether a note sent the old way by such a page is still taken (today it is, and it would show inside
+the door).
 
 ## Sources
 
 - [Adrienne Law on making something digital feel physical](https://www.itsnicethat.com/articles/nicer-tuesdays-november-2019-adrienne-law-ustwo-games-digital-121219), It's Nice That, 2019
 - [Technical Art in Assemble with Care](https://ustwogames.co.uk/news/technical-art-in-assemble-with-care/), ustwo games, 2020
+
+For part 13, Vercel's documentation as read on 2026-12-10:
+
+- [Vercel Blob usage and pricing](https://vercel.com/docs/vercel-blob/usage-and-pricing): what the free plan includes, what counts as an operation, and what happens past the limit
+- [Vercel regions](https://vercel.com/docs/regions): the 19 regions
+- [CDN cache](https://vercel.com/docs/caching/cdn-cache): one cache per region and per deployment, and how long a copy may be kept
+- [Purging the CDN cache](https://vercel.com/docs/caching/cdn-cache/purge): tags, on every plan, and the limits
+- [Cache-Control headers](https://vercel.com/docs/caching/cache-control-headers): what the network keeps and what the browser is sent
+- [The @vercel/functions package](https://vercel.com/docs/functions/functions-api-reference/vercel-functions-package): the call that drops copies by tag

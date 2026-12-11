@@ -4,15 +4,19 @@ process.env.SANTA_MEM = '1';
 process.env.SELFTEST_KEY = 'local';
 const { default: handler } = await import('../api/santa.js');
 
-function call(method, { query = {}, body = {}, ip = '203.0.113.9' } = {}) {
+// A request is given either as the words in its address (query) or as the address itself (url). With a url it
+// looks as it does on the server and in dev.mjs: the address as it was sent, and the words read out of it.
+function call(method, { query = {}, url = '', body = {}, ip = '203.0.113.9', headers = {} } = {}) {
   return new Promise((resolve) => {
-    const req = { method, query, body, headers: { host: 'localhost', 'x-real-ip': ip } };
+    const req = { method, query, body, headers: { host: 'localhost', 'x-real-ip': ip, ...headers } };
+    if (url) Object.assign(req, { url, query: Object.fromEntries(new URL(url, 'http://localhost').searchParams) });
     const res = {
       code: 200,
-      setHeader() {},
+      headers: {},
+      setHeader(name, value) { this.headers[name.toLowerCase()] = String(value); },
       status(code) { this.code = code; return this; },
-      json(data) { resolve({ status: this.code, data }); },
-      end() { resolve({ status: this.code, data: null }); },
+      json(data) { resolve({ status: this.code, data, headers: this.headers }); },
+      end() { resolve({ status: this.code, data: null, headers: this.headers }); },
     };
     handler(req, res);
   });
@@ -83,6 +87,460 @@ const taken = await call('POST', { ip: '203.0.113.60', body: { action: 'wall', i
 check('a maker can take their own note down', taken.status === 200 && !(await wallOf()).some((n) => n.id === note.data.id));
 await call('POST', { body: { action: 'wall-clean', key: 'local-wall' } });
 check('the owner can wipe the board', (await wallOf()).length === 0);
+
+// The key and the pen (docs/proposal-key-and-pen.md), server half. The board read and write that the page in
+// production uses must keep answering exactly as they do above; everything here is added beside them.
+{
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const BOARD_CACHE = 'public, max-age=0, s-maxage=20, stale-while-revalidate=120';
+  const post = (ip, body) => call('POST', { ip, body });
+  const wipe = () => post('203.0.113.9', { action: 'wall-clean', key: 'local-wall' });
+
+  // A scratch from the key is one more color in the same format, under the same limits.
+  const scratch = await post('198.51.100.20', { action: 'wall', strokes: [line(4, [10, 10, 60, 40, 120, 30])] });
+  check('a scratch is taken like any other line', scratch.status === 200 && scratch.data.id && scratch.data.secret && Object.keys(scratch.data).sort().join() === 'id,secret');
+  const mixed = await post('198.51.100.20', { action: 'wall', id: scratch.data.id, secret: scratch.data.secret, strokes: [line(4, [5, 5, 9, 9]), line(1, [20, 20, 40, 40])] });
+  check('pen lines and scratches share one note', mixed.status === 200 && same(mixed.data, { id: scratch.data.id }) && same((await wallOf())[0].s.map((l) => l[0]), ['4', '1']));
+  check('a color that does not exist is refused', (await post('198.51.100.21', { action: 'wall', strokes: [line(5, [10, 10, 60, 40])] })).status === 400);
+  const scratches = (n) => Array.from({ length: n }, () => line(4, [0, 0, 255, 255, 0, 255, 255, 0]));
+  const tooLong = await post('198.51.100.21', { action: 'wall', strokes: scratches(40) });
+  check('scratches count toward the same length of line', tooLong.status === 400 && tooLong.data.error.code === 'bad_note');
+  const tooMany = await post('198.51.100.21', { action: 'wall', strokes: Array.from({ length: 41 }, () => line(4, [1, 1, 2, 2])) });
+  check('a note of more than 40 lines is refused, scratches or not', tooMany.status === 400 && tooMany.data.error.code === 'bad_note');
+  check('a refused note changes nothing', (await wallOf()).length === 1);
+  const rubbed = await post('198.51.100.20', { action: 'wall', id: scratch.data.id, secret: scratch.data.secret, strokes: [] });
+  check('its maker can rub a scratch out', rubbed.status === 200 && same(rubbed.data, { id: null }) && (await wallOf()).length === 0);
+  // The write the page in production sends, pen colors only, is answered in the same three shapes as ever.
+  const penNew = await post('198.51.100.23', { action: 'wall', strokes: [line(0, [10, 10, 60, 40]), line(3, [1, 1, 9, 9])] });
+  const penEdit = await post('198.51.100.23', { action: 'wall', id: penNew.data.id, secret: penNew.data.secret, strokes: [line(2, [5, 5, 9, 9])] });
+  const penRead = await call('GET', { query: { wall: '1' } });
+  const penGone = await post('198.51.100.23', { action: 'wall', id: penNew.data.id, secret: penNew.data.secret, strokes: [] });
+  check('the old board write answers as before', Object.keys(penNew.data).sort().join() === 'id,secret' && same(penEdit.data, { id: penNew.data.id }) && same(penGone.data, { id: null })
+    && same(penRead.data, { notes: [{ id: penNew.data.id, s: [line(2, [5, 5, 9, 9])] }] }) && (await wallOf()).length === 0);
+
+  // 61 scratched notes from 61 networks: the board keeps the newest 60.
+  const ids = [];
+  for (let i = 0; i < 61; i++) { const r = await post(`198.51.101.${i}`, { action: 'wall', strokes: [line(4, [i, i, 90, 90])] }); if (r.status === 200 && r.data.id) ids.push(r.data.id); }
+  const full = await wallOf();
+  check('the board still keeps 60 notes and the oldest gives way', ids.length === 61 && new Set(ids).size === 61 && full.length === 60 && !full.some((n) => n.id === ids[0]) && full[0].id === ids[1] && full[59].id === ids[60]);
+
+  // The same notes under the names a page built for the door will use.
+  const oldRead = await call('GET', { query: { wall: '1' } });
+  const newRead = await call('GET', { query: { door: '1' } });
+  check('the old board read is cached as before', oldRead.status === 200 && oldRead.headers['cache-control'] === BOARD_CACHE && Object.keys(oldRead.data).join() === 'notes');
+  check('the door read is the same read', newRead.status === 200 && same(newRead.data, oldRead.data) && newRead.headers['cache-control'] === BOARD_CACHE);
+  await wipe();
+  const viaDoor = await post('198.51.100.22', { action: 'door', strokes: [line(4, [3, 3, 30, 30]), line(0, [8, 8, 80, 80])] });
+  check('the door write is the same write', viaDoor.status === 200 && viaDoor.data.id && viaDoor.data.secret && same((await wallOf()).map((n) => n.id), [viaDoor.data.id]));
+  const viaWall = await post('198.51.100.22', { action: 'wall', id: viaDoor.data.id, secret: viaDoor.data.secret, strokes: [line(2, [1, 1, 7, 7])] });
+  check('a note left through one name can be changed through the other', viaWall.status === 200 && same((await call('GET', { query: { door: '1' } })).data.notes, [{ id: viaDoor.data.id, s: [line(2, [1, 1, 7, 7])] }]));
+  let doorBlocked = false;
+  for (let i = 0; i < 12 && !doorBlocked; i++) doorBlocked = (await post('198.51.100.22', { action: i % 2 ? 'door' : 'wall', id: viaDoor.data.id, secret: viaDoor.data.secret, strokes: [line(4, [i, i, 50, 50])] })).status === 429;
+  check('both names count against one limit per network', doorBlocked);
+  await wipe();
+  check('the board is empty again', (await wallOf()).length === 0);
+}
+
+// The machine's look: the color of its lamp and the cap on its coin return button, the same for every visitor.
+{
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const refused = (r, code) => r.status === 429 && r.data.error.code === code; // told to wait, and for which reason
+  const { readGame, writeGame } = await import('../lib/store.js');
+  const stored = async () => (await readGame('_wall')).data;
+  const tag = async () => (await readGame('_wall')).etag; // changes with every write of the board, whatever was written
+  // How many times storage was asked for the board while fn ran. (In memory the store is a Map, and the board is its '_wall'.)
+  const touches = async (fn) => {
+    const get = Map.prototype.get;
+    let n = 0;
+    Map.prototype.get = function (key) { if (key === '_wall') n++; return get.call(this, key); };
+    try { await fn(); } finally { Map.prototype.get = get; }
+    return n;
+  };
+  // And how many times the board was written.
+  const writes = async (fn) => {
+    const put = Map.prototype.set;
+    let n = 0;
+    Map.prototype.set = function (key, value) { if (key === '_wall') n++; return put.call(this, key, value); };
+    try { await fn(); } finally { Map.prototype.set = put; }
+    return n;
+  };
+  // The brake, the limit per network and the 60 day rule are all about waiting, so this part runs on a clock that
+  // moves only when it is told to. It starts two years back and never catches up with the real one, so nothing
+  // it leaves behind (a count against a network, the time on a note) looks recent to whatever runs after it.
+  const realNow = Date.now;
+  let clock = realNow() - 730 * 864e5;
+  Date.now = () => clock;
+  const later = (ms) => { clock += ms; };
+  const SEC = 1e3, MIN = 60e3, HOUR = 36e5, DAY = 864e5;
+  // The whole site has an allowance of changes: 12 saved up, one back every three hours (it has its own part
+  // further down). The parts before that are about something else, so each that makes many changes starts from
+  // a full allowance. Never called between a change and a wait that is measured from it.
+  const refill = () => later(36 * HOUR);
+  const LAMPS = ['off', 'amber', 'pink', 'periwinkle', 'butter'];
+  const CAPS = ['dome', 'star', 'heart', 'square', 'dish'];
+  const LOOK_CACHE = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=600';
+  const BOARD_CACHE = 'public, max-age=0, s-maxage=20, stale-while-revalidate=120';
+  const set = (ip, part, value) => call('POST', { ip, body: { action: 'look', part, value } });
+  const look = () => call('GET', { url: '/api/santa?look=1' });
+  const lookNow = async () => (await look()).data;
+
+  const first = await look();
+  check('the machine starts with its lamp off and a dome cap', first.status === 200 && same(first.data, { lamp: 'off', cap: 'dome' }));
+  check('the network keeps the look for a day and the browser does not keep it', first.headers['cache-control'] === LOOK_CACHE);
+  check('one read of the look is one read of storage', (await touches(look)) === 1);
+  const odd = await call('GET', { url: '/api/santa?look=1&x=7' });
+  let oddOnes = odd.status === 400 && odd.data.error.code === 'bad_request' && odd.headers['cache-control'] === 'no-store';
+  // Every one of these would otherwise be a copy of its own at the network, or no copy at all.
+  const spellings = ['look=1&x=7', 'look=2', 'look=', 'look', 'look=%31', '%6cook=1', 'look=1&', '&look=1', 'look=1&look=1',
+    'look=1&door=1', 'door=1&look=1', 'wall=1&look=1', 'look=1&wall=1', 'selftest=local&look=1'].map((q) => ({ url: `/api/santa?${q}` }));
+  const untouched = await touches(async () => {
+    const logins = ['Bearer anything', ''].map((authorization) => ({ url: '/api/santa?look=1', headers: { authorization } }));
+    for (const ask of [...spellings, { query: { look: ['1', '1'] } }, { query: { look: '1', door: '1' } }, { query: { look: '1' } }, ...logins]) {
+      const r = await call('GET', ask);
+      oddOnes = oddOnes && r.status === 400 && r.data.error.code === 'bad_request' && r.headers['cache-control'] === 'no-store';
+    }
+  });
+  check('an address with look in it is answered in its one plain spelling only, and storage is not read for the rest', oddOnes && untouched === 0);
+  const plainBoard = await call('GET', { url: '/api/santa?wall=1' });
+  const plainDoor = await call('GET', { url: '/api/santa?door=1' });
+  check('the board is still answered at its own addresses', same(plainBoard.data, { notes: [] }) && plainBoard.headers['cache-control'] === BOARD_CACHE && same(plainDoor.data, { notes: [] }) && plainDoor.headers['cache-control'] === BOARD_CACHE);
+
+  // The allowed values, and nothing else.
+  let all = true;
+  for (const [i, lamp] of [...LAMPS.slice(1), LAMPS[0]].entries()) { later(6 * SEC); const r = await set(`198.51.102.${i}`, 'lamp', lamp); all = all && r.status === 200 && r.data.lamp === lamp && (await lookNow()).lamp === lamp; }
+  check('every lamp color on the list can be set', all);
+  all = true;
+  for (const [i, cap] of [...CAPS.slice(1), CAPS[0]].entries()) { later(6 * SEC); const r = await set(`198.51.102.${10 + i}`, 'cap', cap); all = all && r.status === 200 && r.data.cap === cap && (await lookNow()).cap === cap; }
+  check('every button cap on the list can be set', all);
+  refill();
+  const bad = [
+    { part: 'lamp', value: 'red' }, { part: 'lamp', value: 'green' }, { part: 'lamp', value: 'star' }, { part: 'cap', value: 'pink' },
+    { part: 'lamp', value: 'Pink' }, { part: 'lamp', value: ' pink' }, { part: 'lamp', value: '' }, { part: 'lamp' }, { part: 'lamp', value: 2 },
+    { part: 'lamp', value: ['pink'] }, { part: 'lamp', value: { pink: true } }, { part: 'lamp', value: null }, { part: 'lamp', value: '#ff66aa' },
+    { part: 'lamp', value: 'pink'.repeat(500) }, { part: 'lamp', value: '<b>pink</b>' }, { part: 'color', value: 'pink' }, { part: 'constructor', value: 'pink' },
+    { part: '__proto__', value: 'pink' }, { part: 'toString', value: 'pink' }, { part: ['lamp'], value: 'pink' }, { value: 'pink' }, { lamp: 'pink' },
+    { lamp: 'pink', cap: 'star' }, {},
+  ];
+  let refusedAll = true;
+  for (const body of bad) { const r = await call('POST', { ip: '198.51.103.1', body: { action: 'look', ...body } }); refusedAll = refusedAll && r.status === 400 && r.data.error.code === 'bad_look'; }
+  check('anything that is not on the lists is refused', refusedAll && same(await lookNow(), { lamp: 'off', cap: 'dome' }));
+  check('a refused value does not count against the network', (await set('198.51.103.1', 'lamp', 'pink')).status === 200);
+
+  // Last one in stands, and the whole site takes one change every few seconds.
+  const behind = await set('198.51.104.2', 'lamp', 'amber');
+  check('a change right behind another is told to wait', behind.status === 429 && behind.data.error.code === 'machine_busy' && (await lookNow()).lamp === 'pink');
+  check('the wait is for the machine, not for each setting', refused(await set('198.51.104.3', 'cap', 'star'), 'machine_busy'));
+  later(4 * SEC);
+  check('four seconds is still too soon', refused(await set('198.51.104.2', 'lamp', 'amber'), 'machine_busy'));
+  later(SEC + 1);
+  const second = await set('198.51.104.2', 'lamp', 'amber');
+  check('two changes in a row: the later one stands', second.status === 200 && same(second.data, { lamp: 'amber', cap: 'dome' }) && same(await lookNow(), { lamp: 'amber', cap: 'dome' }));
+  later(6 * SEC);
+  const pair = await Promise.all([set('198.51.104.4', 'lamp', 'butter'), set('198.51.104.5', 'lamp', 'periwinkle')]);
+  const won = pair.find((r) => r.status === 200);
+  check('two at the same instant: one is taken, the other is told to wait', pair.map((r) => r.status).sort().join() === '200,429' && pair.find((r) => r.status === 429).data.error.code === 'machine_busy' && (await lookNow()).lamp === won.data.lamp);
+  later(6 * SEC);
+  const unwritten = await tag();
+  later(6 * SEC);
+  const again = await set('198.51.104.6', 'lamp', won.data.lamp);
+  check('choosing what is already there is fine and writes nothing', again.status === 200 && same(again.data, won.data) && (await tag()) === unwritten);
+
+  // A new note and a change to the look reach storage in the same instant. Whichever is second has to try
+  // again, and the note still counts once against its network: a fourth note in ten minutes is taken, whichever
+  // of the two got there first.
+  let raced = true;
+  for (const [n, noteFirst] of [true, false].entries()) {
+    const ip = `198.51.110.${n}`;
+    const note = () => call('POST', { ip, body: { action: 'door', strokes: [line(4, [n, n, 70, 70])] } });
+    const turn = () => set(`198.51.110.${10 + n}`, 'cap', CAPS[1 + n]);
+    for (let i = 0; i < 3; i++) raced = raced && (await note()).status === 200;
+    later(6 * SEC);
+    const both = await Promise.all(noteFirst ? [note(), turn()] : [turn(), note()]);
+    raced = raced && both.every((r) => r.status === 200) && (await lookNow()).cap === CAPS[1 + n];
+  }
+  check('a note that had to try again behind a change to the look is counted once', raced && (await stored()).notes.length === 8);
+  check('and a fifth is still one too many', (await call('POST', { ip: '198.51.110.1', body: { action: 'door', strokes: [line(4, [9, 9, 70, 70])] } })).status === 429);
+  await call('POST', { body: { action: 'wall-clean', key: 'local-wall' } });
+
+  // About 10 changes in 10 minutes for one network.
+  refill();
+  let taken = 0;
+  let over = null;
+  for (let i = 0; i < 11; i++) { later(6 * SEC); const r = await set('198.51.105.1', 'cap', CAPS[1 + (i % 4)]); if (r.status === 200) taken++; else over = r; }
+  check('one network gets 10 tries in 10 minutes', taken === 10 && over && over.status === 429 && over.data.error.code === 'slow_down');
+  later(6 * SEC);
+  check('another network is not held up by that', (await set('198.51.105.2', 'cap', 'dome')).status === 200);
+  later(10 * MIN);
+  check('and the first network may go on ten minutes later', (await set('198.51.105.1', 'cap', 'heart')).status === 200);
+  // It is tries that are counted, since each one reads storage: choosing what is already there ten times uses them up.
+  let idleTries = true;
+  for (let i = 0; i < 10; i++) idleTries = idleTries && (await set('198.51.105.3', 'cap', 'heart')).status === 200;
+  later(6 * SEC);
+  const eleventh = await set('198.51.105.3', 'cap', 'star');
+  check('a try that changes nothing counts as one of the 10', idleTries && eleventh.status === 429 && eleventh.data.error.code === 'slow_down' && (await lookNow()).cap === 'heart');
+
+  const kept = await stored();
+  check('what is stored for the machine is two words and two times', Object.keys(kept).sort().join() === 'look,notes' && Object.keys(kept.look).sort().join() === 'at,cap,full,lamp'
+    && typeof kept.look.at === 'number' && typeof kept.look.full === 'number' && !JSON.stringify(kept).includes('198.51.'));
+
+  // The owner's switch for the board closes the machine's back too.
+  const open = await lookNow();
+  process.env.WALL_OFF = '1';
+  later(6 * SEC);
+  let shut = null;
+  let shutSet = null;
+  const whileShut = await touches(async () => { shut = await look(); shutSet = await set('198.51.106.1', 'lamp', 'pink'); });
+  check('with the board closed the look reads as the defaults', same(shut.data, { lamp: 'off', cap: 'dome', off: true }) && shut.headers['cache-control'] === LOOK_CACHE);
+  check('and nothing can be changed', shutSet.status === 403 && shutSet.data.error.code === 'wall_off');
+  check('and storage is left alone', whileShut === 0);
+  delete process.env.WALL_OFF;
+  check('it is as it was when the board opens again', same(await lookNow(), open));
+
+  // Both settings go back to the defaults 60 days after the last change to either.
+  refill();
+  await set('198.51.107.1', 'lamp', 'pink');
+  later(30 * DAY);
+  await set('198.51.107.2', 'cap', 'star');
+  later(58 * DAY);
+  const twoDaysLeft = await look();
+  check('a change to one setting keeps both for another 60 days', same(twoDaysLeft.data, { lamp: 'pink', cap: 'star' }) && twoDaysLeft.headers['cache-control'] === LOOK_CACHE);
+  // No copy at the network may outlive the look: what it may keep, and what it may hand out while it fetches a
+  // new one, together never run past the 60 days.
+  const keptFor = async () => (await look()).headers['cache-control'];
+  later(DAY - 5 * MIN);
+  const dayAndFiveMinutes = await keptFor();
+  later(5 * MIN + 23 * HOUR);
+  const anHour = await keptFor();
+  later(HOUR - 1500);
+  const aSecondAndAHalf = await keptFor();
+  later(SEC);
+  const lastSecond = await look();
+  check('near the end the network may keep its copy only for as long as the look has left', dayAndFiveMinutes === 'public, max-age=0, s-maxage=86400, stale-while-revalidate=300'
+    && anHour === 'public, max-age=0, s-maxage=3600' && aSecondAndAHalf === 'public, max-age=0, s-maxage=1');
+  check('and in its last second not at all', same(lastSecond.data, { lamp: 'pink', cap: 'star' }) && lastSecond.headers['cache-control'] === 'no-store' && !('vercel-cache-tag' in lastSecond.headers));
+  later(SEC / 2);
+  const lapsed = await look();
+  check('60 days after the last change both are back to the defaults', same(lapsed.data, { lamp: 'off', cap: 'dome' }) && lapsed.headers['cache-control'] === LOOK_CACHE);
+  check('a choice made after that does not bring the old one back', same((await set('198.51.107.3', 'cap', 'heart')).data, { lamp: 'off', cap: 'heart' }));
+
+  // The owner's tools: reset both settings, or pin them. Same key as the board's, and neither touches a note.
+  const owner = (body) => call('POST', { body: { key: 'local-wall', ...body } });
+  const note = await call('POST', { ip: '198.51.108.1', body: { action: 'door', strokes: [line(4, [10, 10, 60, 40]), line(1, [20, 20, 40, 40])] } });
+  const notes = async () => (await call('GET', { query: { door: '1' } })).data.notes;
+  const oneNote = await notes();
+  later(6 * SEC);
+  await set('198.51.108.2', 'lamp', 'butter');
+  check('resetting or pinning the look needs the key', (await call('POST', { body: { action: 'look-reset', key: 'nope' } })).status === 403
+    && (await call('POST', { body: { action: 'look-pin', on: true } })).status === 403 && same(await lookNow(), { lamp: 'butter', cap: 'heart' }));
+  const pinned = await owner({ action: 'look-pin', on: true });
+  check('the owner can pin the look as it is', pinned.status === 200 && same(pinned.data, { lamp: 'butter', cap: 'heart', pinned: true }) && same(await lookNow(), { lamp: 'butter', cap: 'heart', pinned: true }));
+  later(6 * SEC);
+  const held = await set('198.51.108.3', 'lamp', 'pink');
+  check('a pinned look refuses every change', held.status === 403 && held.data.error.code === 'look_pinned' && (await set('198.51.108.3', 'cap', 'dome')).status === 403
+    && (await set('198.51.108.3', 'lamp', 'butter')).status === 403 && (await lookNow()).lamp === 'butter');
+  check('a pin is one more stored flag and nothing else', Object.keys((await stored()).look).sort().join() === 'at,cap,full,lamp,pin');
+  check('pinning takes a plain yes or no', (await owner({ action: 'look-pin', on: 'yes' })).status === 400 && (await owner({ action: 'look-pin' })).status === 400);
+  const reset = await owner({ action: 'look-reset' });
+  check('the owner can reset a pinned look, and it stays pinned', reset.status === 200 && same(reset.data, { lamp: 'off', cap: 'dome', pinned: true }) && same(await lookNow(), { lamp: 'off', cap: 'dome', pinned: true }));
+  check('resetting and pinning leave the notes alone', same(await notes(), oneNote) && oneNote.length === 1 && oneNote[0].id === note.data.id);
+  const wiped = await owner({ action: 'wall-clean' });
+  check('wiping the board with no id still wipes every note, and leaves the look and its pin', wiped.status === 200 && same(wiped.data, { left: 0 }) && (await notes()).length === 0
+    && same(await lookNow(), { lamp: 'off', cap: 'dome', pinned: true }));
+  const unpinned = await owner({ action: 'look-pin', on: false });
+  later(6 * SEC);
+  check('unpinned, it can be changed again', unpinned.status === 200 && same(unpinned.data, { lamp: 'off', cap: 'dome' }) && same((await set('198.51.108.3', 'lamp', 'pink')).data, { lamp: 'pink', cap: 'dome' }));
+  check('unpinning stores no flag', Object.keys((await stored()).look).sort().join() === 'at,cap,full,lamp');
+  process.env.WALL_OFF = '1';
+  check('the owner can reset while the board is closed', (await owner({ action: 'look-reset' })).status === 200);
+  delete process.env.WALL_OFF;
+  check('and that reset holds when it opens', same(await lookNow(), { lamp: 'off', cap: 'dome' }));
+  // A pin is part of the look, so it goes when the look does.
+  later(6 * SEC);
+  await set('198.51.108.4', 'cap', 'dish');
+  await owner({ action: 'look-pin', on: true });
+  later(60 * DAY - MIN);
+  check('a pin holds for 60 days', (await set('198.51.108.5', 'lamp', 'amber')).status === 403 && same(await lookNow(), { lamp: 'off', cap: 'dish', pinned: true }));
+  later(MIN);
+  check('then the look is back to the defaults and open again', same(await lookNow(), { lamp: 'off', cap: 'dome' }) && same((await set('198.51.108.5', 'lamp', 'amber')).data, { lamp: 'amber', cap: 'dome' }));
+
+  // Servers do not share one clock. A change stamped a little ahead of this server's time is still the look,
+  // and the wait before the next change is counted from that stamp. A time further ahead than an honest clock
+  // could be is not believed at all.
+  const plant = async (look) => { const cur = await readGame('_wall'); cur.data.look = look; await writeGame('_wall', cur.data, cur.etag); };
+  later(6 * SEC);
+  await plant({ lamp: 'pink', cap: 'star', at: Date.now() + 6 * SEC, pin: true });
+  check('a look stamped by a clock a little ahead is the look, pin and all', same(await lookNow(), { lamp: 'pink', cap: 'star', pinned: true }));
+  await plant({ lamp: 'pink', cap: 'star', at: Date.now() + 6 * SEC });
+  const early = await set('198.51.111.1', 'lamp', 'amber');
+  check('the wait is counted from that stamp', early.status === 429 && early.data.error.code === 'machine_busy' && (await lookNow()).lamp === 'pink');
+  later(11 * SEC - 1);
+  const stillEarly = refused(await set('198.51.111.2', 'lamp', 'amber'), 'machine_busy');
+  later(1);
+  check('and ends five seconds after it', stillEarly && same((await set('198.51.111.2', 'lamp', 'amber')).data, { lamp: 'amber', cap: 'star' }));
+  await plant({ lamp: 'butter', cap: 'heart', at: Date.now() + 10 * MIN, pin: true });
+  const tenAhead = await lookNow();
+  await plant({ lamp: 'butter', cap: 'heart', at: Date.now() + DAY, pin: true, full: Date.now() + 30 * HOUR });
+  const dayAhead = await look();
+  check('a time a day ahead is not believed: the look reads as never set', same(tenAhead, { lamp: 'butter', cap: 'heart', pinned: true }) && same(dayAhead.data, { lamp: 'off', cap: 'dome' }) && dayAhead.headers['cache-control'] === LOOK_CACHE);
+  const overIt = await set('198.51.111.3', 'cap', 'dish');
+  check('and the next choice simply replaces it, allowance time and all', same(overIt.data, { lamp: 'off', cap: 'dish' }) && same((await stored()).look, { lamp: 'off', cap: 'dish', at: Date.now(), full: Date.now() + 3 * HOUR }));
+
+  // After a change the network is told to drop its copies of the read. On Vercel the function finds the way to
+  // do that in a request context under this name; here a stand-in records what it is asked.
+  const CONTEXT = Symbol.for('@vercel/request-context');
+  const dropped = [];
+  let broken = false;
+  const downWith = (extra) => Object.assign(new Error('purge is down, token tok_do_not_log'), { token: 'tok_do_not_log', ...extra });
+  globalThis[CONTEXT] = { get: () => ({ purge: { dangerouslyDeleteByTag: async (tag) => { dropped.push(tag); if (broken) throw downWith(broken); } } }) };
+  const tagged = await look();
+  check('the read is filed under one name at the network', tagged.headers['vercel-cache-tag'] === 'gs-look' && !('vercel-cache-tag' in odd.headers)
+    && !('vercel-cache-tag' in (await call('GET', { query: { wall: '1' } })).headers));
+  later(6 * SEC);
+  await set('198.51.109.1', 'cap', 'square');
+  check('a change drops the copies the network holds', same(dropped, ['gs-look']));
+  await set('198.51.109.2', 'cap', 'star'); // too soon
+  await set('198.51.109.2', 'cap', 'purple'); // not a choice
+  later(6 * SEC);
+  await set('198.51.109.2', 'cap', 'square'); // already there
+  process.env.WALL_OFF = '1';
+  await set('198.51.109.2', 'cap', 'star'); // closed
+  delete process.env.WALL_OFF;
+  check('a change that was refused or changed nothing drops nothing', dropped.length === 1);
+  await owner({ action: 'look-pin', on: true });
+  await set('198.51.109.2', 'cap', 'star'); // pinned
+  await owner({ action: 'look-pin', on: false });
+  await owner({ action: 'look-reset' });
+  check('the owner tools drop the copies too', same(dropped, ['gs-look', 'gs-look', 'gs-look', 'gs-look']));
+  // An owner tool that would change nothing writes nothing.
+  later(6 * SEC);
+  const idle = await tag();
+  const resetAgain = await owner({ action: 'look-reset' });
+  const unpinAgain = await owner({ action: 'look-pin', on: false });
+  check('an owner tool that would change nothing writes nothing and drops nothing', resetAgain.status === 200 && same(resetAgain.data, { lamp: 'off', cap: 'dome' })
+    && unpinAgain.status === 200 && same(unpinAgain.data, { lamp: 'off', cap: 'dome' }) && (await tag()) === idle && dropped.length === 4);
+  check('so the next visitor is not told to wait behind it', (await set('198.51.109.4', 'lamp', 'pink')).status === 200);
+  later(59 * DAY);
+  await owner({ action: 'look-pin', on: false });
+  later(DAY);
+  check('and it does not start the 60 days again', same(await lookNow(), { lamp: 'off', cap: 'dome' }));
+  await owner({ action: 'look-pin', on: true });
+  later(59 * DAY);
+  await owner({ action: 'look-pin', on: true });
+  later(59 * DAY);
+  check('pinning again does start them again', same(await lookNow(), { lamp: 'off', cap: 'dome', pinned: true }));
+  await owner({ action: 'look-pin', on: false });
+  const drops = dropped.length;
+  const logged = [];
+  const realError = console.error;
+  console.error = (...args) => logged.push(args);
+  later(6 * SEC);
+  broken = { status: 503 };
+  const anyway = await set('198.51.109.3', 'lamp', 'periwinkle');
+  later(6 * SEC);
+  broken = { status: 'tok_do_not_log' };
+  const anyhow = await set('198.51.109.3', 'cap', 'heart');
+  console.error = realError;
+  broken = false;
+  check('a change stands even when the network cannot be told', anyway.status === 200 && same(anyway.data, { lamp: 'periwinkle', cap: 'dome' }) && anyhow.status === 200
+    && same(await lookNow(), { lamp: 'periwinkle', cap: 'heart' }) && dropped.length === drops + 2);
+  check('and the log gets one fixed line and a status number, nothing else the failure carried', same(logged, [['look purge failed', 503], ['look purge failed', 0]]));
+
+  // The whole site's allowance: 12 changes saved up, and one back every three hours. Every stored change is a
+  // write to storage, and this is what keeps the look inside the free plan's writes, whoever is asking and from
+  // however many networks. What is kept for it is one more time: the moment the allowance is full again.
+  const full = async () => (await stored()).look.full;
+  const until = (t) => later(t - Date.now());
+  const turn = (n, part, value) => set(`198.51.112.${n}`, part, value);
+  later(30 * DAY); // long idle, so nothing of an older allowance is left to lean on
+  await owner({ action: 'look-pin', on: true });
+  await owner({ action: 'look-pin', on: false });
+  check('once the allowance is full again, the next change to the look leaves its time out', Object.keys((await stored()).look).sort().join() === 'at,cap,lamp');
+  later(6 * SEC);
+  const burst = Date.now(); // when the first of the twelve is taken
+  let twelve = true;
+  for (let i = 0; i < 12; i++) { if (i) later(6 * SEC); twelve = twelve && (await turn(i, 'cap', CAPS[1 + (i % 4)])).status === 200; }
+  check('the whole site has 12 changes saved up', twelve && (await lookNow()).cap === 'dish' && (await full()) === burst + 36 * HOUR);
+  const spentTag = await tag();
+  const spentDrops = dropped.length;
+  const thirteenth = await turn(12, 'cap', 'dome'); // in the same instant as the twelfth, so the brake would refuse it too
+  check('the 13th is refused, and it is the long wait that is named, not the short one', refused(thirteenth, 'machine_resting'));
+  later(6 * SEC);
+  const fourteenth = await turn(13, 'lamp', 'pink');
+  check('a change the allowance refuses writes nothing and drops nothing', refused(fourteenth, 'machine_resting') && (await tag()) === spentTag && dropped.length === spentDrops
+    && same(await lookNow(), { lamp: 'periwinkle', cap: 'dish' }));
+  check('choosing what is already there is still fine, and takes nothing', (await turn(14, 'cap', 'dish')).status === 200 && (await tag()) === spentTag);
+  const pinSpent = await owner({ action: 'look-pin', on: true });
+  const heldSpent = await turn(15, 'lamp', 'pink');
+  const unpinSpent = await owner({ action: 'look-pin', on: false });
+  const resetSpent = await owner({ action: 'look-reset' });
+  check('the owner tools are not refused by it', pinSpent.status === 200 && unpinSpent.status === 200 && resetSpent.status === 200 && same(await lookNow(), { lamp: 'off', cap: 'dome' }));
+  check('and a pinned look still says it is pinned, which is the longer wait of the two', heldSpent.status === 403 && heldSpent.data.error.code === 'look_pinned');
+  later(6 * SEC);
+  check('and they neither take from it nor give anything back', (await full()) === burst + 36 * HOUR && refused(await turn(15, 'lamp', 'pink'), 'machine_resting'));
+  until(burst + 3 * HOUR - 1);
+  const notYet = await turn(16, 'lamp', 'pink');
+  later(1);
+  const oneBack = await turn(16, 'lamp', 'pink');
+  later(6 * SEC);
+  const onlyOne = await turn(17, 'cap', 'star');
+  until(burst + 6 * HOUR);
+  const nextBack = await turn(17, 'cap', 'star');
+  check('one comes back three hours after the first was taken, and one more three hours after that', refused(notYet, 'machine_resting') && same(oneBack.data, { lamp: 'pink', cap: 'dome' })
+    && refused(onlyOne, 'machine_resting') && same(nextBack.data, { lamp: 'pink', cap: 'star' }));
+  // Two different changes reach storage in the same instant, and there is one left. The conditional write puts
+  // them in order, the second is judged again against what the first left, and it is the allowance that
+  // refuses it.
+  until(burst + 9 * HOUR);
+  let lastTwo = [];
+  const lastWrites = await writes(async () => { lastTwo = await Promise.all([turn(21, 'lamp', 'amber'), turn(22, 'cap', 'heart')]); });
+  const lastWon = lastTwo.find((r) => r.status === 200);
+  check('two at the same instant for the last one: one is taken, one write, and the other is told the machine is resting', lastTwo.map((r) => r.status).sort().join() === '200,429'
+    && refused(lastTwo.find((r) => r.status === 429), 'machine_resting') && lastWrites === 1 && (await full()) === burst + 45 * HOUR && same(await lookNow(), lastWon.data)
+    && (same(lastWon.data, { lamp: 'amber', cap: 'star' }) || same(lastWon.data, { lamp: 'pink', cap: 'heart' })));
+  // A time for the allowance that no honest clock could have written is not believed, so a bad value in
+  // storage can never lock the machine. Up to ten minutes of difference between clocks is honest.
+  later(6 * SEC);
+  await plant({ lamp: 'off', cap: 'dome', at: Date.now(), full: Date.now() + 36 * HOUR + 10 * MIN + 6 * SEC });
+  later(6 * SEC);
+  const aheadButHonest = await turn(18, 'lamp', 'amber');
+  await plant({ lamp: 'off', cap: 'dome', at: Date.now() - 6 * SEC, full: Date.now() + 36 * HOUR + 10 * MIN + 1 });
+  const notBelieved = await turn(19, 'lamp', 'amber');
+  const startedOver = (await full()) === Date.now() + 3 * HOUR;
+  await plant({ lamp: 'off', cap: 'dome', at: Date.now() - 6 * SEC, full: String(Date.now() + 36 * HOUR) });
+  const notANumber = await turn(20, 'lamp', 'butter');
+  check('an allowance time further off than an honest clock could put it is not believed', refused(aheadButHonest, 'machine_resting') && same(notBelieved.data, { lamp: 'amber', cap: 'dome' })
+    && startedOver && same(notANumber.data, { lamp: 'butter', cap: 'dome' }) && (await full()) === Date.now() + 3 * HOUR);
+  await plant({ lamp: 'pink', cap: 'star', at: Date.now() - 60 * DAY, full: Date.now() + 30 * HOUR });
+  const lapsedWithIt = await turn(23, 'cap', 'heart');
+  check('a look that has lapsed takes its allowance time with it', same(lapsedWithIt.data, { lamp: 'off', cap: 'heart' }) && (await full()) === Date.now() + 3 * HOUR);
+  // The sum the design file gives, tried: somebody asks for a change every ten minutes for 30 days, each time
+  // from another network and each time for something that is not there yet.
+  later(30 * DAY);
+  let lamp = (await lookNow()).lamp;
+  let takenIn30 = 0;
+  let onlyResting = true;
+  const written = await writes(async () => {
+    for (let k = 0; k <= 30 * 24 * 6; k++) {
+      if (k) later(10 * MIN);
+      const want = lamp === 'pink' ? 'amber' : 'pink';
+      const r = await set(`198.51.113.${k % 200}`, 'lamp', want);
+      if (r.status === 200) { takenIn30++; lamp = want; } else onlyResting = onlyResting && refused(r, 'machine_resting');
+    }
+  });
+  check('asked every ten minutes for 30 days, the site takes 252 changes and writes storage 252 times', takenIn30 === 252 && written === 252 && onlyResting);
+  delete globalThis[CONTEXT];
+
+  // The old board is untouched by all of this.
+  const board = await call('GET', { query: { wall: '1' } });
+  check('the board read knows nothing of the look', same(board.data, { notes: [] }));
+
+  // Put the clock back, and leave no look behind for whatever runs next.
+  const cur = await readGame('_wall');
+  delete cur.data.look;
+  await writeGame('_wall', cur.data, cur.etag);
+  check('the clock these checks ran on never caught up with the real one', clock < realNow());
+  Date.now = realNow;
+}
 process.env.WALL_OFF = '1';
 check('the board can be switched off', (await call('POST', { ip: '203.0.113.64', body: { action: 'wall', strokes: [line(0, [1, 1, 9, 9])] } })).status === 403 && (await call('GET', { query: { wall: '1' } })).data.off === true);
 delete process.env.WALL_OFF;
