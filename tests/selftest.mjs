@@ -9,10 +9,11 @@ function call(method, { query = {}, body = {}, ip = '203.0.113.9' } = {}) {
     const req = { method, query, body, headers: { host: 'localhost', 'x-real-ip': ip } };
     const res = {
       code: 200,
-      setHeader() {},
+      headers: {},
+      setHeader(name, value) { this.headers[name.toLowerCase()] = String(value); },
       status(code) { this.code = code; return this; },
-      json(data) { resolve({ status: this.code, data }); },
-      end() { resolve({ status: this.code, data: null }); },
+      json(data) { resolve({ status: this.code, data, headers: this.headers }); },
+      end() { resolve({ status: this.code, data: null, headers: this.headers }); },
     };
     handler(req, res);
   });
@@ -83,6 +84,52 @@ const taken = await call('POST', { ip: '203.0.113.60', body: { action: 'wall', i
 check('a maker can take their own note down', taken.status === 200 && !(await wallOf()).some((n) => n.id === note.data.id));
 await call('POST', { body: { action: 'wall-clean', key: 'local-wall' } });
 check('the owner can wipe the board', (await wallOf()).length === 0);
+
+// The key and the pen (docs/proposal-key-and-pen.md), server half. The board read and write that the page in
+// production uses must keep answering exactly as they do above; everything here is added beside them.
+{
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const BOARD_CACHE = 'public, max-age=0, s-maxage=20, stale-while-revalidate=120';
+  const post = (ip, body) => call('POST', { ip, body });
+  const wipe = () => post('203.0.113.9', { action: 'wall-clean', key: 'local-wall' });
+
+  // A scratch from the key is one more color in the same format, under the same limits.
+  const scratch = await post('198.51.100.20', { action: 'wall', strokes: [line(4, [10, 10, 60, 40, 120, 30])] });
+  check('a scratch is taken like any other line', scratch.status === 200 && scratch.data.id && scratch.data.secret && Object.keys(scratch.data).sort().join() === 'id,secret');
+  const mixed = await post('198.51.100.20', { action: 'wall', id: scratch.data.id, secret: scratch.data.secret, strokes: [line(4, [5, 5, 9, 9]), line(1, [20, 20, 40, 40])] });
+  check('pen lines and scratches share one note', mixed.status === 200 && mixed.data.id === scratch.data.id && same((await wallOf())[0].s.map((l) => l[0]), ['4', '1']));
+  check('a color that does not exist is refused', (await post('198.51.100.21', { action: 'wall', strokes: [line(5, [10, 10, 60, 40])] })).status === 400);
+  const scratches = (n) => Array.from({ length: n }, () => line(4, [0, 0, 255, 255, 0, 255, 255, 0]));
+  const tooLong = await post('198.51.100.21', { action: 'wall', strokes: scratches(40) });
+  check('scratches count toward the same length of line', tooLong.status === 400 && tooLong.data.error.code === 'bad_note');
+  const tooMany = await post('198.51.100.21', { action: 'wall', strokes: Array.from({ length: 41 }, () => line(4, [1, 1, 2, 2])) });
+  check('a note of more than 40 lines is refused, scratches or not', tooMany.status === 400 && tooMany.data.error.code === 'bad_note');
+  check('a refused note changes nothing', (await wallOf()).length === 1);
+  const rubbed = await post('198.51.100.20', { action: 'wall', id: scratch.data.id, secret: scratch.data.secret, strokes: [] });
+  check('its maker can rub a scratch out', rubbed.status === 200 && rubbed.data.id === null && (await wallOf()).length === 0);
+
+  // 61 scratched notes from 61 networks: the board keeps the newest 60.
+  const ids = [];
+  for (let i = 0; i < 61; i++) ids.push((await post(`198.51.101.${i}`, { action: 'wall', strokes: [line(4, [i, i, 90, 90])] })).data.id);
+  const full = await wallOf();
+  check('the board still keeps 60 notes and the oldest gives way', full.length === 60 && !full.some((n) => n.id === ids[0]) && full[0].id === ids[1] && full[59].id === ids[60]);
+
+  // The same notes under the names a page built for the door will use.
+  const oldRead = await call('GET', { query: { wall: '1' } });
+  const newRead = await call('GET', { query: { door: '1' } });
+  check('the old board read is cached as before', oldRead.status === 200 && oldRead.headers['cache-control'] === BOARD_CACHE && Object.keys(oldRead.data).join() === 'notes');
+  check('the door read is the same read', newRead.status === 200 && same(newRead.data, oldRead.data) && newRead.headers['cache-control'] === BOARD_CACHE);
+  await wipe();
+  const viaDoor = await post('198.51.100.22', { action: 'door', strokes: [line(4, [3, 3, 30, 30]), line(0, [8, 8, 80, 80])] });
+  check('the door write is the same write', viaDoor.status === 200 && viaDoor.data.id && viaDoor.data.secret && same((await wallOf()).map((n) => n.id), [viaDoor.data.id]));
+  const viaWall = await post('198.51.100.22', { action: 'wall', id: viaDoor.data.id, secret: viaDoor.data.secret, strokes: [line(2, [1, 1, 7, 7])] });
+  check('a note left through one name can be changed through the other', viaWall.status === 200 && same((await call('GET', { query: { door: '1' } })).data.notes, [{ id: viaDoor.data.id, s: [line(2, [1, 1, 7, 7])] }]));
+  let doorBlocked = false;
+  for (let i = 0; i < 12 && !doorBlocked; i++) doorBlocked = (await post('198.51.100.22', { action: i % 2 ? 'door' : 'wall', id: viaDoor.data.id, secret: viaDoor.data.secret, strokes: [line(4, [i, i, 50, 50])] })).status === 429;
+  check('both names count against one limit per network', doorBlocked);
+  await wipe();
+  check('the board is empty again', (await wallOf()).length === 0);
+}
 process.env.WALL_OFF = '1';
 check('the board can be switched off', (await call('POST', { ip: '203.0.113.64', body: { action: 'wall', strokes: [line(0, [1, 1, 9, 9])] } })).status === 403 && (await call('GET', { query: { wall: '1' } })).data.off === true);
 delete process.env.WALL_OFF;

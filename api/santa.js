@@ -457,12 +457,14 @@ const actions = {
 // One shared picture for the whole site, made of short marker lines. No names, no text, no addresses are kept
 // with a note: only its lines, when it was made, and a fingerprint of the secret that lets its maker change it.
 // It is deliberately small: the newest 60 notes, each with a limited amount of line, and the oldest gives way.
+// A line is drawn with one of four pens (digits 0 to 3) or scratched with the key (digit 4). A scratch is one
+// more color and nothing else: it counts toward the same limits, and its maker can change it or rub it out.
 const WALL = '_wall'; // not a possible party address
 const WALL_NOTES = 60;
 const WALL_LINES = 40;
 const WALL_INK = 6000 * 1.15; // board pixels of line per note (the page allows 6000; a little slack for rounding)
 const BOARD = { w: 372, h: 480 };
-const LINE = /^[0-3][A-Za-z0-9_-]{6,400}$/; // a color digit, then points packed two bytes each as base64url
+const LINE = /^[0-4][A-Za-z0-9_-]{6,400}$/; // a color digit, then points packed two bytes each as base64url
 function cleanLines(v) {
   if (!Array.isArray(v) || v.length > WALL_LINES) fail(400, 'bad_note', 'That note is too big.');
   let ink = 0;
@@ -520,9 +522,16 @@ actions.wall = async (b, ctx) => {
     return { id: fresh.id, secret: key };
   });
 };
+// The same notes are on the inside of the machine's back door in the design that replaces the outside board
+// (docs/proposal-key-and-pen.md). A page built for the door asks under these names. Today they are the same
+// read and the same write, so the day old pages stop being answered is a change to the old names only.
+actions.door = actions.wall;
 // The site's owner can take one note down, or wipe the board, with the WALL_KEY.
-actions['wall-clean'] = async (b) => {
+function needWallKey(b) {
   if (!process.env.WALL_KEY || typeof b.key !== 'string' || !sameSecret(b.key, process.env.WALL_KEY)) fail(403, 'not_owner', 'That needs the board key.');
+}
+actions['wall-clean'] = async (b) => {
+  needWallKey(b);
   return changeWall((wall) => {
     wall.notes = typeof b.id === 'string' ? wall.notes.filter((n) => n.id !== b.id) : [];
     return { left: wall.notes.length };
@@ -611,8 +620,9 @@ export default async function handler(req, res) {
       if (typeof code === 'string' && process.env.SELFTEST_KEY && sameSecret(code, process.env.SELFTEST_KEY)) {
         return res.status(200).json(await selfTest(origin));
       }
-      if (req.query && req.query.wall) {
+      if (req.query && (req.query.wall || req.query.door)) {
         // Everyone gets the same board, so the network can hand out a copy for a few seconds instead of asking storage each time.
+        // (?door=1 is the same read under the name a page built for the door uses.)
         res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=20, stale-while-revalidate=120');
         return res.status(200).json(await wallView());
       }
