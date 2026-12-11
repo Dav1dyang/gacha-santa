@@ -123,6 +123,9 @@ check('other networks are not affected', fine.status === 404);
   disk.elsewhere(W, (g) => { g.budget = 'Set elsewhere'; });
   const edit = await post({ action: 'me', ...B, wish: 'tea', have: 0 });
   check('a change is never built on the remembered copy', edit.status === 200 && edit.data.party.budget === 'Set elsewhere' && edit.data.me.wish === 'tea' && edit.data.rev === 9);
+  const looked = await readGame(W, { have: 0 });
+  const refusal = await writeGame(W, looked.data, looked.etag).then(() => null, (e) => e);
+  check('and the store refuses to write a remembered copy back', looked.remembered === true && refusal && /remembered copy/.test(refusal.message) && (await readGame(W)).data.rev === 9);
 
   // Matches: worked out for whoever is asking, on every request.
   await post({ action: 'cohost', ...A, target: B.pid, on: true });
@@ -158,6 +161,12 @@ check('other networks are not affected', fine.status === 404);
   const E = { p: eve.data.party.id, pid: eve.data.pid, token: eve.data.token };
   await post({ action: 'destroy', ...E });
   check('a party deleted on this server is gone at once', (await post({ action: 'state', ...E, have: 1 })).status === 404);
+  const gone = 'merry-robin-yuzu-12';
+  await createGame(gone, { players: [] });
+  disk.elsewhere(gone);
+  const found = await readGame(gone);
+  const back = await cost(() => readGame(gone, { have: 1 }));
+  check('once storage has said a party is gone, memory does not bring it back', found === null && back.out === null && back.reads === 1);
 
   // A copy is trusted for one tick from the moment storage was asked, not from the moment the answer came.
   const fay = await post({ action: 'create', title: 'Slow storage', name: 'Fay' });
