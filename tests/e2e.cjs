@@ -459,6 +459,18 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   check('every page asks once what the machine wears: one exact address, and no login with it', looks.length === 1 && looks[0].url === '/api/santa?look=1' && looks[0].method === 'GET' && !looks[0].login, JSON.stringify(looks));
   check('a visitor is sent nothing of what is behind the door', fetched('works.glb') === 0 && fetched('door=') === 0 && fetched('wall=') === 0);
   check('a machine nobody has changed wears the plain look', JSON.stringify((await backOf(finder)).look) === '{"lamp":"off","cap":"dome"}', JSON.stringify((await backOf(finder)).look));
+  // the display card inside the glass: a tap changes it for the next of three, on this screen only
+  const cardAt = (await finder.evaluate(() => window.Gacha.points())).card;
+  await finder.mouse.click(cardAt.x, cardAt.y);
+  await finder.waitForFunction(() => window.Gacha.back().card === 1, null, { timeout: 6000 }).catch(() => {});
+  check('a tap on the display card brings the next card down', (await backOf(finder)).card === 1, String((await backOf(finder)).card));
+  for (let i = 0; i < 2; i++) { await finder.waitForTimeout(900); await finder.mouse.click(cardAt.x, cardAt.y); }
+  await finder.waitForFunction(() => window.Gacha.back().card === 0, null, { timeout: 6000 }).catch(() => {});
+  check('three taps go round all three cards', (await backOf(finder)).card === 0, String((await backOf(finder)).card));
+  await finder.waitForTimeout(900);
+  await finder.mouse.click(cardAt.x, cardAt.y); // left on the second card, to see below that it is not kept
+  await finder.waitForFunction(() => window.Gacha.back().card === 1, null, { timeout: 6000 }).catch(() => {});
+  check('and nothing is sent for it', (await backOf(finder)).card === 1 && sent().length === 0 && fetched('look=1') === 1, `card ${(await backOf(finder)).card}`);
   await finder.click('.tilt');
   check('the tilt button says what happened', (await finder.textContent('.tilt')).includes('Tilt is on'));
   await jolt(finder, 0);
@@ -565,6 +577,7 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   check('the key is kept on that phone', (await finder.textContent('.pen-chip')).includes('Open the back'));
   await finder.waitForFunction(() => window.Gacha.back().look.lamp === 'pink', null, { timeout: 8000 }).catch(() => {});
   check('and the machine comes back wearing the same look', JSON.stringify((await backOf(finder)).look) === '{"lamp":"pink","cap":"star"}');
+  check('the card swapped by hand was not kept: it is the first card again', (await backOf(finder)).card === 0, String((await backOf(finder)).card));
   check('for somebody who comes back with a key, the works wait until the door is asked for', fetched('works.glb') === 1);
 
   // the same with a keyboard and no pointer: the plain buttons
@@ -590,12 +603,13 @@ const check = (name, ok, extra) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${nam
   // somebody without a key: the machine turns round, the door is locked, and nothing behind it is sent
   const anaAsked = watch(ana);
   const body = await ana.locator('#toy').boundingBox();
-  await ana.mouse.move(body.x + body.width * 0.3, body.y + body.height * 0.36);
+  const anaCard = (await ana.evaluate(() => window.Gacha.points())).card; // the drag begins on the display card
+  await ana.mouse.move(anaCard.x, anaCard.y);
   await ana.mouse.down();
-  await ana.mouse.move(body.x + body.width * 0.85, body.y + body.height * 0.36, { steps: 8 });
+  await ana.mouse.move(anaCard.x + body.width * 0.55, anaCard.y, { steps: 8 });
   await ana.mouse.up();
   await ana.waitForFunction(() => window.Gacha.back().facing === 'back', null, { timeout: 15000 }).catch(() => {});
-  check('dragging the machine sideways turns it around', (await backOf(ana)).facing === 'back');
+  check('dragging the machine sideways turns it around, and a drag that begins on the card leaves the card as it was', (await backOf(ana)).facing === 'back' && (await backOf(ana)).card === 0, `${(await backOf(ana)).facing}, card ${(await backOf(ana)).card}`);
   await ana.waitForTimeout(1200);
   await snap(ana, 'e2e-back');
   const hole = (await ana.evaluate(() => window.Gacha.points())).keyhole;

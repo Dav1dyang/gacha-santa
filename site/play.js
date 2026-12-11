@@ -153,7 +153,7 @@ async function loadToy() {
       if (part === 'return' && cancelTurn) return cancelTurn(); // the return button really does return the token
       // The coin return clicks the way its cap would: the cap is one of the two things everybody shares (egg.js).
       if (part === 'return') return sfx[{ dome: 'spring', star: 'ting', heart: 'flick', square: 'click', dish: 'knock' }[toy.look().cap] || 'spring']();
-      sfx[{ hat: 'jingle', door: 'flap', lock: 'latch', lamp: 'beep', sticker: 'flick' }[part] || 'click']();
+      sfx[{ hat: 'jingle', door: 'flap', lock: 'latch', lamp: 'beep', sticker: 'flick', card: 'whoosh' }[part] || 'click']();
     });
     toy.on('face', () => { buzz('turn'); sfx.swivel(); });
     frame.classList.add('live');
@@ -710,7 +710,7 @@ window.Gacha = {
   points: () => (toy ? toy.points() : null),
   // The back of the machine as it stands: its door, which face is showing, what it wears, and where each thing
   // a finger can go for is on the page. Tests use it.
-  back: () => (toy ? { state: toy.back.state(), facing: toy.facing(), look: toy.look(), spots: toy.back.spots() } : null),
+  back: () => (toy ? { state: toy.back.state(), facing: toy.facing(), look: toy.look(), card: toy.card(), spots: toy.back.spots() } : null),
   // How many pictures of the machine have been drawn so far. Tests use it to prove an idle machine costs nothing.
   frames: () => (toy ? toy.frames() : 0),
 };

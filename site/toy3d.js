@@ -467,9 +467,24 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   // The clear holders: the rail the card hangs from, and the little cover over the price slip.
   const clearTrim = add(new THREE.Mesh(shape('clear_trim'), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, roughness: 0.08, clearcoat: 1, envMapIntensity: 2, depthWrite: false })), 0, 0, 0);
   clearTrim.renderOrder = 9; // over the price slip it covers
-  // A draft hook for the look sheet, not a control: which card is in the holder, and how far up the glass
-  // it has slid (in radians of the curve; about 0.8 takes it all the way out).
+  // Which card is in the holder, and how far up the glass it has slid (in radians of the curve; about 0.8
+  // takes it all the way out). The look sheet sets it directly.
+  const CARD_OUT = 0.8;
   const showCard = (n = 0, slide = 0) => { cardNo = ((n % CARDS.length) + CARDS.length) % CARDS.length; card.repaint(); cardRail.rotation.x = -slide; kick(); };
+  // A tap on the card changes it for the next one, the way the card on a real machine is changed when the
+  // series does: it slides up the glass and out under the lid, and the next comes down in its place. It is
+  // something to fiddle with and nothing more: the same three cards for everybody, starting from the first,
+  // and nothing is kept or sent.
+  let cardMoving = false;
+  function swapCard() {
+    if (cardMoving) return;
+    cardMoving = true;
+    tween(230, (k) => { cardRail.rotation.x = -CARD_OUT * k * k; })
+      .then(() => { cardNo = (cardNo + 1) % CARDS.length; card.repaint(); return tween(330, (k) => { cardRail.rotation.x = -CARD_OUT * (1 - k) ** 3; }); })
+      .then(() => { cardRail.rotation.x = 0; cardMoving = false; });
+  }
+  card.geometry.computeBoundingBox();
+  const cardMid = card.geometry.boundingBox.getCenter(new THREE.Vector3()); // the middle of the paper, for tests that tap it
 
   // a floppy Santa hat perched on the lid
   const hat = new THREE.Group();
@@ -883,6 +898,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   ];
   let drag = null;
   let turning = null; // a sideways drag on the body turns the whole machine around
+  let cardTap = null; // a finger came down on the display card: where
   let inking = false; // the back is being written on
   let pen = false;
   const boardPoint = () => { const hit = ray.intersectObject(board, false)[0]; return hit ? { x: hit.uv.x, y: hit.uv.y } : null; };
@@ -892,7 +908,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     try { canvas.setPointerCapture(ev.pointerId); } catch {}
   };
   canvas.style.touchAction = 'pan-y';
-  const held = () => pen || keyDrag || hand || gearDrag || swipe || turning || drag;
+  const held = () => pen || keyDrag || hand || gearDrag || swipe || turning || drag || cardTap;
   canvas.addEventListener('pointerdown', (ev) => {
     if (finger !== null) {
       // A gesture is under way. Another finger is not part of it. If the finger that began it has been lost
@@ -943,6 +959,9 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     for (const f of fidgets) {
       if (hits(f.parts)) { f.act(); emit('fidget', f.name); return; }
     }
+    // The display card hangs inside the glass, behind everything asked above. A tap changes it, and that is
+    // settled when the finger lifts: a sideways drag that begins on the card still turns the machine.
+    if (hits([card])) { cardTap = { x: ev.clientX, y: ev.clientY }; try { canvas.setPointerCapture(ev.pointerId); } catch {} startTurn(ev, rect); return; }
     // The coin return is a very small button, smaller still under some caps: a touch that lands on nothing else, close by, is taken as meant for it.
     if (within(returnBtn, 0.07, ev, rect)) { fidgets[0].act(); emit('fidget', 'return'); return; }
     const side = ndc.x < 0 ? 1 : -1; // a knock on the left tips the machine to the right
@@ -1036,6 +1055,11 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     if (hand || gearDrag || swipe) return insideUp(ev);
     // A tap on the handle, with no dragging round, gives it a flick. (A touch that turned into a scroll does not count.)
     if (drag && mode !== 'locked' && drag.swept < 0.25 && ev && ev.type === 'pointerup') flick();
+    if (cardTap) {
+      const tap = cardTap;
+      cardTap = null;
+      if (ev && ev.type === 'pointerup' && !(turning && turning.moved) && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) < 12) { swapCard(); emit('fidget', 'card'); }
+    }
     if (turning) {
       // Past a fifth of the way round it carries on to the other face; less than that and it swings back.
       if (turning.moved && Math.abs(dragTurn) > 0.7) {
@@ -1248,7 +1272,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
     const doorAt = onScreen(mouth, rect);
     mouth.getWorldPosition(tmp2).add(tmp.set(0.185, 0, 0).applyQuaternion(rig.quaternion)).project(camera);
     const doorSize = Math.abs(rect.left + ((tmp2.x + 1) / 2) * rect.width - doorAt.x);
-    return { slot: { ...onScreen(slotAt, rect), size: rect.height * 0.047 }, dial: onScreen(dial, rect), door: { ...doorAt, size: doorSize }, ret: onScreen(returnBtn, rect), keyhole: onScreen(doorLock, rect) };
+    return { slot: { ...onScreen(slotAt, rect), size: rect.height * 0.047 }, dial: onScreen(dial, rect), door: { ...doorAt, size: doorSize }, ret: onScreen(returnBtn, rect), card: (() => { card.localToWorld(tmp.copy(cardMid)).project(camera); return { x: rect.left + ((tmp.x + 1) / 2) * rect.width, y: rect.top + ((1 - tmp.y) / 2) * rect.height }; })(), keyhole: onScreen(doorLock, rect) };
   }
   const slotPoint = () => points().slot;
   // The token turns edge-on, slips into the slot and unlocks the handle. Resolves once it is in.
@@ -1845,7 +1869,7 @@ export function createToy(canvas, { reduced = false, labels = {}, bare = false, 
   function setLabels(next) { Object.assign(labels, next); card.repaint(); tag.repaint(); sticker.repaint(); plate.repaint(); sideName.repaint(); kick(); }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setLabels({}));
 
-  return { setCount, hop, jostle, shake, spin, autoSpin, drop, clearPrize, setMode, setPaused, slotPoint, points, insertCoin, ejectCoin, spit, nudge, setGravity, setLabels, showCard, face: turnTo, facing, setInk, setLook, look: () => ({ ...look }), back,
+  return { setCount, hop, jostle, shake, spin, autoSpin, drop, clearPrize, setMode, setPaused, slotPoint, points, insertCoin, ejectCoin, spit, nudge, setGravity, setLabels, showCard, card: () => cardNo, face: turnTo, facing, setInk, setLook, look: () => ({ ...look }), back,
     // The note paper inside the door: its size in pixels, paint(fn) to redraw it all, touch(fn) to add to it.
     board: { w: Math.round(BOARD.w * BOARD.scale), h: Math.round(BOARD.h * BOARD.scale), paint(fn) { paintBoard = fn; board.repaint(); kick(); }, touch(fn) { board.touch(fn); kick(); } }, on: (name, fn) => { (handlers[name] = handlers[name] || []).push(fn); }, colors: COLORS, kick, frames: () => renderer.info.render.frame };
 }

@@ -139,7 +139,7 @@ Triangles as built on 2026-12-11. "Hangs from" is the page object the shape is a
 | `trim_cream` | coin unit pill, lip and scoop tray of the exit, the arrows on the dial's ring | 1,106 | machine | no |
 | `trim_coral` | the lid, and the wide ring the dial sits in | 1,180 | machine | no |
 | `clear_trim` | the rail the display card hangs from, the cover over the price slip | 246 | machine | no |
-| `card_paper`, `slip_paper` | the display card inside the glass, the price slip on the coin unit | 120, 40 | machine | the page paints them |
+| `card_paper`, `slip_paper` | the display card inside the glass, the price slip on the coin unit | 120, 40 | machine | the page paints them; a tap slides the card out and the next of three in |
 | `screws` | pan-head screws on the side and front, and the service door's two hinges | 636 | machine | no |
 | `shell_glass` | clear window: bowed front and two flat sides | 144 | window | no |
 | `shell_cheek` | the far side of the window, drawn solid | 48 | window | swaps sides when the machine turns |

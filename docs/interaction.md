@@ -45,6 +45,7 @@ Rules that hold across all of them:
 | Token (yours, gold) | Tap, or drag onto the machine | Flies to the slot edge-on, slips in, lamp turns green | Whoosh, then a coin ring and rattle | `coin` |
 | Coin return (mint button) | Tap | Presses in. With a token in and the handle not yet turned: token comes back out. It answers a touch a little way round it too: it is a very small button | A click to suit the cap it wears: spring (dome), ting (star), flick (heart), click (square), knock (arcade dish) | `tap` |
 | Window | Tap | Capsules under the finger jump, the rest shiver, machine rocks a hair | Fingernail on glass | `glass` |
+| Display card, inside the glass | Tap | It slides up the glass and out under the lid, and the next of the three cards comes down. Only on this screen: everybody starts from the first card, and nothing is kept or sent. A sideways drag that begins on it still turns the machine | Soft whoosh | `tap` |
 | Body | Tap | Machine rocks on its feet, capsules jostle | Knuckles on hollow plastic | `knock` |
 | Body or window | Drag sideways | The whole machine turns with the finger | Low drag, two feet landing | `turn` |
 | Capsule door | Tap | Swings open and claps shut | Flap, clap | `tap` |
