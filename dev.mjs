@@ -17,7 +17,7 @@ const siteHeaders = rules.headers.find((h) => h.source === '/(.*)').headers;
 const PARTY = /^\/[a-z]+-[a-z]+-[a-z]+-[0-9][0-9]$/;
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8', '.glb': 'model/gltf-binary',
 };
 
 // The address rules in vercel.json, applied the way Vercel applies them: a rule counts when every "has"
