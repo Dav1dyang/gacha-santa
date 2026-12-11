@@ -46,13 +46,15 @@ PLACES = {
     'seat_heart': (-0.3475, 1.7125, 0.08),
     'seat_square': (-0.1125, 1.7125, 0.08),
     'seat_dish': (0.1225, 1.7125, 0.08),
+    'lamp_ring': (0.556, 0.87, 0.24),    # where the lamp's wire leaves the bay, in the right wall
 }
 BAY_CAP = 1.75
 BAY_COIN = 1.12
 # ^ how many times larger than on the front of the machine a cap and the coin are drawn in the bay, where they have to be pinched
 BULB = (0.4125, V1 - 0.06, 0.22)         # the middle of the bay's light, which its lining is shaded from
-LAMP_RING = (U1 - 0.004, 0.87, 0.24)     # where the lamp's wire leaves the bay, in the right wall
-PLUG_TALL = 0.265                        # from the tip of the plug's pin to the top of its neck
+LAMP_RING = PLACES['lamp_ring']
+# from the tip of the plug's pin to the top of its neck (the page has the same number: the wire it draws starts there)
+PLUG_TALL = 0.265
 MODULE = 0.0225                          # the size of a gear tooth: every gear shares it, so they mesh
 TEETH = {'gear_big': 14, 'gear_mid': 10, 'gear_small': 8}
 SOCKETS = [PLACES[name] for name in PLACES if name.startswith('socket_')]
@@ -244,8 +246,9 @@ def switch_plug():
 
 def lamp_wire():
     """The wire from the plug's neck to the ring in the right wall, drooping across the bay in front of
-    the sockets: how it lies with the plug in the first socket. Built where it hangs. (Once the plug can
-    be carried, the page draws this wire itself, from the plug to the same ring.)"""
+    the sockets: how it lies with the plug in the first socket. Built where it hangs. The page draws this
+    wire itself, from the plug to the same ring, because the plug can be carried: so this one is only here
+    to look at, and is not in the file the page fetches."""
     pu, pv, pw = PLACES['plug']
     top = pv + PLUG_TALL
     ru, rv, rw = LAMP_RING
@@ -389,7 +392,7 @@ def build(coll, machine_parts):
     snow = m('works_plug', SNOW, **satin)
     part('plug', plug(), snow, PLACES['plug'])
     part('switch_plug', switch_plug(), snow, PLACES['switch_plug'])
-    part('lamp_wire', lamp_wire(), m('works_wire', PLUM, roughness=0.6))
+    gs.put('lamp_wire_seen', lamp_wire(), coll, m('works_wire', PLUM, roughness=0.6), gs.empty('lamp_wire_seen_at', coll, gs.site((0, 0, 0)), bay))  # not exported: see lamp_wire()
     for name, tone in (('gear_big', CORAL), ('gear_mid', '#FAD86F'), ('gear_small', '#9FB4F7')):
         place = PLACES[name]
         part(name, gear(name, TEETH[name], ratchet=name == 'gear_big'), m('works_' + name, '#FFFFFF' if name == 'gear_big' else tone, vertex_color=name == 'gear_big', **satin), place[:3], place[3])
@@ -430,6 +433,7 @@ def check():
     """Fail the build if anything a finger goes for is under 0.2 across, pokes out of the bay, or sits over
     another, or if the gears' places and angles would not mesh. Each thing is given as the box round it:
     (left, floor, right, top)."""
+    assert abs(LAMP_RING[0] - (U1 - 0.004)) < 1e-6, 'the ring for the lamp wire is not on the right wall'
     def box(name, wide, tall=None, up=0.0):
         u, v = PLACES[name][:2]
         tall = wide if tall is None else tall
