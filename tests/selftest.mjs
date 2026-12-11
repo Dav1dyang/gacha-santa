@@ -140,6 +140,15 @@ check('other networks are not affected', fine.status === 404);
   const E = { p: eve.data.party.id, pid: eve.data.pid, token: eve.data.token };
   await post({ action: 'destroy', ...E });
   check('a party deleted on this server is gone at once', (await post({ action: 'state', ...E, have: 1 })).status === 404);
+
+  // The site's own records (the note board is one) are not parties: what is stored for them stays as it was.
+  const { readGame, createGame, writeGame, deleteGame } = await import('../lib/store.js');
+  await createGame('_probe', { notes: [] });
+  const own = await readGame('_probe');
+  await writeGame('_probe', own.data, own.etag);
+  const again = await cost(async () => [await readGame('_probe', { have: 0 }), await readGame('_probe', { have: 0 })]);
+  check('a record that is not a party gets no revision and is never remembered', again.reads === 2 && again.out.every((r) => !r.remembered && Object.keys(r.data).join() === 'notes'));
+  await deleteGame('_probe');
 }
 
 // The note board on the back of the machine: one shared picture, small on purpose.
